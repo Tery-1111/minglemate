@@ -1477,6 +1477,21 @@ await test('E15 PT409 generation_conflict is answered 409 with no recovery read'
   assert.equal(weekRows(client).length, 0)
 })
 
+await test('E15a PT409 week_in_use is answered 409 with no recovery read', async () => {
+  const users = [mkUser('f0', 'female'), mkUser('m0', 'male')]
+  const client = makeClient({
+    db: freshDb(),
+    select: standardSelect(users, users.map((u) => mkResponses(u.id, 'A'))),
+    publishError: { code: 'PT409', message: 'week_in_use' },
+  })
+  const res = await call(client)
+  const body = await res.json()
+  assert.equal(res.status, 409, 'week_in_use is a publication conflict, not a server fault')
+  assert.equal(body.error, 'week_in_use')
+  assert.equal(fenceReads(client), 0, 'a verdict the database already supplied is not re-read')
+  assert.equal(weekRows(client).length, 0, 'a refused publication writes nothing')
+})
+
 await test('E16 an unrelated coded database error is not promoted to 409', async () => {
   const users = [mkUser('f0', 'female'), mkUser('m0', 'male')]
   const client = makeClient({

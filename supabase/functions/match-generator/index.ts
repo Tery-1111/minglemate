@@ -388,16 +388,18 @@ serve(async (req) => {
     const code = String(historyError.code ?? '')
     const message = String(historyError.message ?? '')
 
-    // Both rejections are fence verdicts, not faults: the database refused the
-    // write and nothing was published. The database raises them as PT409, which
-    // PostgREST passes through unchanged, so they are answered immediately and
-    // nothing else is ever promoted to a conflict.
-    let fenced: 'stale_generation' | 'generation_conflict' | null =
+    // All three rejections are fence/publication verdicts, not faults: the
+    // database refused the write and nothing was published. The database raises
+    // them as PT409, which PostgREST passes through unchanged, so they are
+    // answered immediately and nothing else is ever promoted to a conflict.
+    let fenced: 'stale_generation' | 'generation_conflict' | 'week_in_use' | null =
       code === 'PT409' && message === 'stale_generation'
         ? 'stale_generation'
         : code === 'PT409' && message === 'generation_conflict'
           ? 'generation_conflict'
-          : null
+          : code === 'PT409' && message === 'week_in_use'
+            ? 'week_in_use'
+            : null
 
     if (!fenced && code === '') {
       // No code at all means the response never arrived: the verdict, if there

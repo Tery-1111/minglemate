@@ -195,8 +195,8 @@ Not differences (explicitly checked): signatures, return types, PL/pgSQL, SECURI
 
 | Object / file | Note |
 |---|---|
-| `supabase/functions/match-generator/index.ts` | maps `stale_generation` / `generation_conflict` / `week_in_use` to 409 (`:398-404`) and always sends `user_id`, `week_id`, both tier slots and `delivered_at` (`:347-359`). Production's new validation is satisfied by what it already sends — **no Edge Function change required** |
-| `scripts/test-matching-allocation.mjs` | six publication outcomes (E14–E19), count-only logging (D10), mutation guard (C4). Accepted, unchanged |
+| `supabase/functions/match-generator/index.ts` | maps `stale_generation` / `generation_conflict` to 409 (`:395-400`) and always sends `user_id`, `week_id`, both tier slots and `delivered_at` (`:347-359`). Production's new validation is satisfied by what it already sends. Correction to this row: the original claim that the generator also maps `week_in_use` to 409 was inaccurate — see the note in §11.1 |
+| `scripts/test-matching-allocation.mjs` | publication outcomes E14–E18 plus E15a (E15a added 4 December 2026 for the `week_in_use` → 409 mapping), count-only logging (D10), mutation guard (C4). Accepted at Stage 4; E15a added afterwards |
 | Fence table + RLS state `20261118120000…:34-56` | matches production's RLS-enabled / no-policy state |
 | Replay, stale, conflict, replacement, metadata logic `20261119120000…:47-101` | reproduce verbatim |
 | Unique index `match_history_user_week_uidx` | matches production's `UNIQUE(user_id, week_id)` |
@@ -296,7 +296,7 @@ The one open question is an owner decision, not engineering work: whether `match
 
 **Authorisation:** Stage 4 as scoped for this mandate — one forward-only migration, focused tests, this section, a Git preservation report and an acceptance table. Production SQL execution, Edge Function deployment, staging, commits, pushes and merges remain prohibited and none occurred.
 
-**Revision note:** §§1–10 are preserved byte-for-byte as the Stage 3 record and are not restated or corrected here. Where Stage 4 had to resolve something Stage 3 left open, the resolution is recorded in §11.4 and flagged as an engineering decision awaiting owner ratification.
+**Revision note:** §§1–10 are preserved byte-for-byte as the Stage 3 record and are not restated or corrected here. Where Stage 4 had to resolve something Stage 3 left open, the resolution is recorded in §11.4 and flagged as an engineering decision awaiting owner ratification. **Correction (4 December 2026):** any statement in this report that describes the `match-generator` Edge Function as already mapping `PT409 week_in_use` to HTTP 409 (including the `week_in_use` verdict-contract row in §§1–10 and risk R9) is inaccurate for the generator deployed on that date (v16); see the correction notes in §6.A and §11.1.
 
 ## 11.1 Artefacts created
 
@@ -306,7 +306,7 @@ The one open question is an owner decision, not engineering work: whether `match
 | 2 | `scripts/verify-matching-parity-alignment.mjs` | `48e2f4125211bfe100a60125cd3dc1dcf5b0790a5df28e77def929ac1a07fcef` | 699 lines |
 | 3 | `package.json` — one added script, `test:parity-alignment` | — (single-line addition) | — |
 
-Unchanged, re-hashed after the work:
+Unchanged by Stage 4, re-hashed at the end of Stage 4 (2026-11-19). The last two rows record the Stage 4 state only: both files were changed afterwards (see the note below the table):
 
 | File | SHA256 | Expected | Result |
 |---|---|---|---|
@@ -315,7 +315,9 @@ Unchanged, re-hashed after the work:
 | `supabase/functions/match-generator/index.ts` | `8b5234e6…f71e7c1` | `8b5234e6…f71e7c1` | **identical** |
 | `scripts/test-matching-allocation.mjs` | `9bc2ba89…c79427a0e1` | `9bc2ba89…c79427a0e1` | **identical** |
 
-No historical migration was edited. No Edge Function was changed — the deployed generator already answers `week_in_use` with 409 (`index.ts:395-421`), so this migration is what makes that arm reachable.
+**Note (added 4 December 2026):** the `match-generator/index.ts` and `scripts/test-matching-allocation.mjs` rows above record the Stage 4 state only. After Stage 4, `index.ts` gained the `PT409 week_in_use` → HTTP 409 arm and the test file gained test E15a, so the two SHA-256 values in those rows do not describe the current files. They also do not equal the SHA-256 of the committed files as stored in git (LF line endings); the cause was not investigated. Treat those two values as a historical record only.
+
+No historical migration was edited. No Edge Function was changed by Stage 4 — and the earlier claim that the deployed generator already answers `week_in_use` with 409 was **incorrect**: its classification (`index.ts:395-400` on the release branch) accepts only `stale_generation` and `generation_conflict`, so a `PT409 week_in_use` verdict falls through to the generic `500 publish_failed` response. Three facts must be distinguished here: (1) the database-level `week_in_use` protection raised by this migration is real; (2) the Edge Function's original implementation does not map `PT409 week_in_use` to HTTP 409; (3) as of 4 December 2026, that missing mapping has been implemented in the repository and tested locally (test E15a) but has not been deployed to production, where `match-generator` v16 was running on that date. No local test proves hosted production behaviour.
 
 ## 11.2 What the migration does, in order
 
@@ -361,7 +363,7 @@ The Stage 3 constraint was that a partially existing incompatible object must fa
 | `match_behavior` row referencing a target-week history row | the FK does **not** cascade, so PostgreSQL raises `23503` and the whole publication aborts as an opaque `500 publish_failed` (R8) |
 | `tier1_interaction` / `tier2_interaction` set on a target-week row | the user has already answered; replacing the pair destroys the record the flags describe |
 
-All four funnel into one answerable verdict, `PT409 week_in_use`, which the deployed generator already maps to HTTP 409 with `error: "week_in_use"`.
+All four funnel into one answerable verdict, `PT409 week_in_use`. The released generator did **not** map that verdict to HTTP 409 — it answered `500 publish_failed`; as of 4 December 2026 the missing mapping has been implemented in the repository and tested locally (test E15a) but has not been deployed to production, where `match-generator` v16 was running on that date.
 
 ## 11.6 Test evidence
 
@@ -453,7 +455,7 @@ Regression, unchanged by this work:
 
 | # | Risk | Level | Note |
 |---:|---|---|---|
-| R9 | The migration must be applied **before** the generator that depends on it is deployed | high if reversed | the interim deployed upsert needs the `(user_id, week_id)` unique index; the 409 arm needs the `week_in_use` string this migration raises |
+| R9 | The migration must be applied **before** the generator that depends on it is deployed | high if reversed | the interim deployed upsert needs the `(user_id, week_id)` unique index; the `week_in_use` → 409 arm (absent from the v16 generator deployed on 4 December 2026; added to the repository after Stage 4) needs the `week_in_use` string this migration raises |
 | R10 | Applying this migration to a database that already has an incompatible activity object | low | refuses loudly and changes nothing (T21/T22); the operator sees the missing columns or the delete rule to reconcile |
 | R11 | A stale local chain database with NULL `week_id` rows | low | refuses with the row count instead of a bare constraint error |
 | R12 | `create extension "uuid-ossp"` unavailable | very low | production already depends on `uuid_generate_v4()` in `match_behavior`, so the extension is present there; standard on Supabase |
