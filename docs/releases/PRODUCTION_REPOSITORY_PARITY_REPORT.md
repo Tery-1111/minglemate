@@ -466,3 +466,21 @@ Regression, unchanged by this work:
 **ACCEPT** the integration, subject to owner ratification of E1–E4 in §11.4 and to the deployment ordering in R9 (migration first, generator second).
 
 No production effect has occurred: nothing was applied to the hosted project, nothing was deployed, nothing was staged or committed.
+
+## 11.11 Production migration record versus repository migration files
+
+Recorded 2026-12-05. Production is project `mhdjnhiqahsllbczbzpk`. Production is hand-applied: it does not replay the repository migration chain, and nothing applies migrations from `main`.
+
+| Production recorded version | Production name | What it contains | Repository file |
+|---|---|---|---|
+| `20261114110948` | `users_update_privilege_hardening` | recorded in production; content not compared in this section | same name, different version: `supabase/migrations/20261113120000_users_update_privilege_hardening.sql`, which the release manifest (section 3) states is pending and unrecorded |
+| `20261119172834` | `match_history_delivery_gate_policy_alignment` | drops two `match_history` SELECT policies and creates `match_history_select_own` with `delivered_at <= now()` (327 characters, md5 `a8afd8548ae43ff9d40fdb23d5d56808`) | no file with this version; the same policy is restated in `supabase/migrations/20261120120000_match_publication_activity_protection.sql` lines 238-243 |
+| `20261119174048` | `match_publication_activity_protection` | one statement of 13,007 characters, md5 `4fb1f193de851d75eed36a59fbe766b4`: production-parity form of the publisher and activity tables | `supabase/migrations/20261120120000_match_publication_activity_protection.sql` (functionally equivalent, not byte-identical) |
+| none recorded | none | fence table `match_week_generations`, sequence `match_generation_seq`, `begin_match_generation`, first publisher; these objects exist in production | `supabase/migrations/20261118120000_match_generation_fencing.sql` and `supabase/migrations/20261119120000_match_publication_pt409.sql` (applied by hand without a recorded migration) |
+
+Rules that follow:
+
+1. The repository versions `20261118120000`, `20261119120000` and `20261120120000` do not equal any production recorded version.
+2. Never run `supabase db push`, `supabase migration repair` or `supabase db reset` against production. A blind push could re-apply the two earlier repository files, which use `search_path = public`, over the final functions, which use `search_path = ''`.
+3. The production migrations `20261119172834` and `20261119174048` were approved and applied by the project owner, who stated this on 2026-12-05.
+4. The repository chain is reproduced only in disposable databases and on staging (Section L). Production is the source of truth for what is live.
