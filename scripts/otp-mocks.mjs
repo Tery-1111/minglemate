@@ -65,21 +65,96 @@ export const fakeSupabase = {
   },
   async rpc(name, params) {
     record('rpc', { name, params })
+    if (state.rpcErrors?.[name]) return { data: null, error: state.rpcErrors[name] }
     return state.rpc?.[name] ?? { data: null, error: null }
   },
-  // Minimal query-builder: Settings reads its own row and its blocks.
+  // Minimal query-builder: Settings reads its own row and its blocks;
+  // Section 1 reads its profile + answers and writes both back.
+  //
+  // B0 test support (additive, defaults unchanged):
+  //   state.readErrors[table]  -> error returned by reads of that table
+  //   state.writeErrors[table] -> error returned by writes to that table
+  //   state.rpcErrors[name]    -> error returned by that rpc
+  //   state.gates[table]       -> promise every access of that table waits on
+  //                               (used to hold two requests open at once)
+  //
+  // B5 test support: a SUCCESSFUL write now mutates the simulated database
+  // (state.tables) so a test can read back what was actually persisted. A
+  // write that returns an injected error leaves the simulated database
+  // byte-for-byte unchanged, which is what makes a partial save observable.
+  // Reads deliberately keep ignoring filters: existing fixtures seed rows
+  // without the filter column, and their behaviour must not change.
   from(table) {
     record('from', { table })
     const rows = () => state.tables?.[table] ?? []
-    const result = (data) => ({ data, error: null })
+    const readError = () => state.readErrors?.[table] ?? null
+    const gate = () => state.gates?.[table] ?? null
+    let op = 'select'
+    let payload = null
+    const filters = []
+
+    const tableRows = () => {
+      if (!state.tables) state.tables = {}
+      if (!Array.isArray(state.tables[table])) state.tables[table] = []
+      return state.tables[table]
+    }
+
+    // Applied only after a write has succeeded (no injected error).
+    const applyWrite = () => {
+      const target = tableRows()
+      if (op === 'upsert') {
+        // Keyed on payload.user_id: one row per user, never a duplicate.
+        const key = payload?.user_id
+        const existing = key === undefined
+          ? null
+          : target.find((row) => row.user_id === key)
+        if (existing) Object.assign(existing, payload)
+        else target.push({ ...payload })
+        return
+      }
+      if (op === 'update') {
+        for (const row of target) {
+          if (filters.every((f) => row[f.column] === f.value)) Object.assign(row, payload)
+        }
+      }
+    }
+
     const builder = {
-      select() { return builder },
-      eq() { return builder },
+      select() { op = 'select'; return builder },
+      upsert(value) { op = 'upsert'; payload = value; record('write', { table, op, payload }); return builder },
+      update(value) { op = 'update'; payload = value; record('write', { table, op, payload }); return builder },
+      insert(value) { op = 'insert'; payload = value; record('write', { table, op, payload }); return builder },
+      eq(column, value) { filters.push({ column, value }); return builder },
+      neq() { return builder },
+      in() { return builder },
+      or() { return builder },
+      not() { return builder },
       order() { return builder },
       limit() { return builder },
-      async maybeSingle() { return result(rows()[0] ?? null) },
-      async single() { return result(rows()[0] ?? null) },
-      then(resolve, reject) { return Promise.resolve(result(rows())).then(resolve, reject) },
+      abortSignal() { return builder },
+      async maybeSingle() {
+        if (gate()) await gate()
+        if (readError()) return { data: null, error: readError() }
+        return { data: rows()[0] ?? null, error: null }
+      },
+      async single() {
+        if (gate()) await gate()
+        if (readError()) return { data: null, error: readError() }
+        return { data: rows()[0] ?? null, error: null }
+      },
+      then(resolve, reject) {
+        const promise = (async () => {
+          if (gate()) await gate()
+          if (op === 'select') {
+            return readError() ? { data: null, error: readError() } : { data: rows(), error: null }
+          }
+          const writeError = state.writeErrors?.[table] ?? null
+          if (writeError) return { data: null, error: writeError }
+          applyWrite()
+          return { data: null, error: null }
+        })()
+        return promise.then(resolve, reject)
+      },
     }
     return builder
   },
