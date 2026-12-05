@@ -9,10 +9,9 @@ import './Payment.css'
 // Section 2 is deliberately absent: it is free (D1/D5), so there is no
 // purchase to offer. Only Connect and Force Connect remain.
 const PURPOSES = {
-  force_connect: { title: 'Force Connect', sub: 'Creates your Qrashe match instantly after payment.', price: 'KSh 80', what: 'They are notified and a Qrashe match is created. They cannot decline.', back: '/discover', eyebrow: 'Force Connect' },
+  force_connect: { title: 'Force Connect', sub: 'Creates your Qrashe match instantly after payment.', price: 'KSh 80', what: 'They are notified and a Qrashe match is created. Their chosen contact details are revealed to you. They cannot decline.', back: '/discover', eyebrow: 'Force Connect' },
   connect_tier1: { title: 'Connect — Tier 1', sub: 'See how to reach them, on their terms.', price: 'KSh 70', what: 'Their chosen contact details are revealed in your conversation.', back: '/matches', eyebrow: 'Connect · Tier 1' },
   connect_tier2: { title: 'Connect — Tier 2', sub: 'See how to reach them, on their terms.', price: 'KSh 50', what: 'Their chosen contact details are revealed in your conversation.', back: '/matches', eyebrow: 'Connect · Tier 2' },
-  connect_qrashe: { title: 'Connect — Qrashe', sub: 'See how to reach them, on their terms.', price: 'KSh 50', what: 'Their chosen contact details are revealed in your conversation.', back: '/matches', eyebrow: 'Connect · Qrashe' },
 }
 
 export default function Payment() {
