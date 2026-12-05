@@ -89,6 +89,7 @@ export default function Chat() {
   // Conversation lifecycle: active → locked (paid connect) → archived
   // (7 days after lock; messages hidden by RLS but rows remain).
   const [conversationStatus, setConversationStatus] = useState('active')
+  const [isQrashe, setIsQrashe] = useState(false)
   const [conversationArchived, setConversationArchived] = useState(false)
   const messagesEndRef = useRef(null)
   const currentUserRef = useRef(null)
@@ -156,12 +157,13 @@ export default function Chat() {
     const [pa, pb] = [session.user.id, matchId].sort()
     const { data: convo } = await supabase
       .from('conversations')
-      .select('status, locked_at')
+      .select('status, locked_at, match_tier')
       .eq('user_a_id', pa)
       .eq('user_b_id', pb)
       .maybeSingle()
     const status = convo?.status || 'active'
     setConversationStatus(status)
+    setIsQrashe(convo?.match_tier === 'qrashe')
     setUnmatched(status === 'unmatched')
     setConversationArchived(
       status === 'locked' && convo?.locked_at &&
@@ -635,7 +637,7 @@ export default function Chat() {
           Conversation locked after Connect — continue using the revealed contact details.
         </div>
       )}
-      {!unlockInfo && conversationStatus === 'active' && matchUser && (
+      {!unlockInfo && !isQrashe && conversationStatus === 'active' && matchUser && (
         <button
           className="chat-connect-cta"
           onClick={() => navigate(`/match/${matchId}`)}

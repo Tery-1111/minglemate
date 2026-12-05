@@ -30,8 +30,7 @@ const MPESA_ENV = Deno.env.get('MPESA_ENV') === 'production'
 const PRICES: Record<string, number> = {
   force_connect: 80,
   connect_tier1: 70,
-  connect_tier2: 50,
-  connect_qrashe: 50
+  connect_tier2: 50
 }
 const KENYAN_PHONE = /^(?:\+?254|0)(?:7\d|1\d)\d{7}$/
 // STK push throttle: max pushes per user per rolling window. (C4)
@@ -224,8 +223,7 @@ serve(async (req) => {
     const descriptions: Record<string, string> = {
       force_connect: 'Force Connect',
       connect_tier1: 'Connect Tier 1',
-      connect_tier2: 'Connect Tier 2',
-      connect_qrashe: 'Connect Qrashe'
+      connect_tier2: 'Connect Tier 2'
     }
 
     // --- CALLBACK BINDING: a per-intent secret (server-generated
