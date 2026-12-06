@@ -151,6 +151,18 @@ export default function MatchCelebration() {
         return
       }
 
+      // REPLAY GUARD. The user and this week's allocation are both known at
+      // this point, so the acknowledgement for exactly this user+week can be
+      // read. This route is directly reachable, so without this check a week
+      // that has already been celebrated could be replayed at will. An
+      // acknowledged week is not re-presented: nothing is hydrated, no reveal
+      // timer is armed, nothing is written, and the user is sent to the same
+      // destination the celebration's own CTA offers.
+      if (celebrationAcknowledged(userId, weekId)) {
+        navigate('/matches')
+        return
+      }
+
       // PARTNER ELIGIBILITY — the same rule Matches.jsx applies: a person
       // the caller has unmatched or blocked is hidden, and if that list
       // cannot be read we show nothing rather than risk exposing them.
@@ -422,6 +434,18 @@ function acknowledgeCelebration(userId, weekId) {
   try {
     window.sessionStorage.setItem(celebrationKey(userId, weekId), '1')
     return true
+  } catch {
+    return false
+  }
+}
+
+// Read side of the same key: "this user has already been shown this week".
+// Storage being unavailable reads as "not acknowledged", which keeps the
+// first-time flow working rather than blocking it.
+function celebrationAcknowledged(userId, weekId) {
+  if (!userId || !weekId) return false
+  try {
+    return window.sessionStorage.getItem(celebrationKey(userId, weekId)) !== null
   } catch {
     return false
   }

@@ -122,7 +122,11 @@ serve(async (req) => {
   // the write. Only the newest authorized generation may publish: the check
   // happens inside `publish_week_allocation`, in the same transaction as the
   // week replacement, so a stale run is rejected without touching anything.
-  const weekId = getWeekId()
+  // One instant for the whole run: the current week id and the previous week
+  // id are both derived from it, so they can never disagree about which run
+  // this is.
+  const generationDate = new Date()
+  const weekId = getWeekId(generationDate)
   const { data: generation, error: generationError } = await supabase
     .rpc('begin_match_generation', { p_week_id: weekId })
 
@@ -283,7 +287,7 @@ serve(async (req) => {
   const { data: lastWeek, error: lastWeekError } = await supabase
     .from('match_history')
     .select('user_id, tier1_match_id, tier2_match_id')
-    .eq('week_id', getPreviousWeekId(weekId))
+    .eq('week_id', getPreviousWeekId(generationDate))
 
   if (lastWeekError) {
     // Same reasoning as the block list: an unreadable history must not be read
@@ -464,8 +468,24 @@ function getWeekId(date = new Date()): string {
   return `${date.getFullYear()}-W${week}`
 }
 
-function getPreviousWeekId(current: string): string {
-  const [year, week] = current.split('-W').map(Number)
-  const prevDate = new Date(year, 0, 1 + (week - 1) * 7 - 7)
-  return getWeekId(prevDate)
+// The week the previous run published: the same weekday, seven calendar days
+// earlier. Deriving it from the generation date (as the run that published it
+// did) is what makes it correct across a year boundary, where the week id's
+// year and the calendar year diverge:
+//
+//   generation 2026-01-06 -> weekId 2026-W2   previous 2025-W53
+//
+// Reconstructing a date from the current week number instead (January 1 plus
+// whole weeks) yields 2026-W1 there, which has no rows, so last week's partner
+// would silently be forgotten and a pair could repeat.
+function getPreviousWeekId(generationDate: Date): string {
+  return getWeekId(shiftCalendarDays(generationDate, -7))
+}
+
+// Calendar-day arithmetic (not 7 * 24h), so a daylight-saving transition can
+// never move the result onto a neighbouring date.
+function shiftCalendarDays(date: Date, days: number): Date {
+  const shifted = new Date(date.getTime())
+  shifted.setDate(shifted.getDate() + days)
+  return shifted
 }

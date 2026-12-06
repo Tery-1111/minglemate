@@ -20,6 +20,7 @@
 //   D  session     (H-T13 user isolation, H-T14 sign-out cleanup, H-T19 unmount)
 //   F  identity    (H-T20 no user, H-T21 no user id)
 //   E  notification(H-T15 disabled, H-T16 unknown, H-T17 subscription status)
+//   G  ownership   (H-T22 no ack writes, H-T23/H-T24 OneSignal, H-T25 instrumentation)
 
 import assert from 'node:assert/strict'
 import { installOtpMocks, getState, getCalls, resetCalls } from './otp-mocks.mjs'
@@ -73,6 +74,43 @@ function installAlertSpy() {
 installStorageStub()
 let realtime = installRealtimeStub()
 const alertCalls = installAlertSpy()
+
+// OneSignal: a deferred queue that actually RUNS the registration callback with
+// a minimal SDK surface. Without it the production call is an invisible no-op
+// (`window.OneSignalDeferred?.push`), which is why the identity guarantee could
+// not be asserted before B3.
+function installOneSignalStub() {
+  const log = { invocations: 0, playerId: 'player-id-for-tests' }
+  globalThis.window.OneSignalDeferred = {
+    async push(callback) {
+      log.invocations += 1
+      await callback({ User: { PushSubscription: { id: log.playerId } } })
+    },
+  }
+  return log
+}
+const oneSignal = installOneSignalStub()
+
+// sessionStorage spy: distinguishes an acknowledgement WRITE from unrelated
+// storage work (test fixtures, sign-out cleanup).
+function installSessionStorageSpy() {
+  const log = { setItem: [], removeItem: [] }
+  const proto = Object.getPrototypeOf(globalThis.window.sessionStorage)
+  const originalSet = proto.setItem
+  const originalRemove = proto.removeItem
+  proto.setItem = function setItem(key, value) {
+    log.setItem.push({ key: String(key), value: String(value) })
+    return originalSet.call(this, key, value)
+  }
+  proto.removeItem = function removeItem(key) {
+    log.removeItem.push(String(key))
+    return originalRemove.call(this, key)
+  }
+  return log
+}
+const storageSpy = installSessionStorageSpy()
+const ACK_PREFIX = 'mm.celebrated.v1:'
+const ackWrites = () => storageSpy.setItem.filter((call) => call.key.startsWith(ACK_PREFIX))
 
 // ---- unhandled rejections ---------------------------------------------
 const unhandled = []
@@ -136,12 +174,27 @@ async function mountHome() {
   }
 }
 
-// Every table Home asked for, so a test can prove no user-specific query
-// was issued at all.
-function readTables() {
+// Database calls, split by kind so neither can hide inside the other:
+// `.from()` and `.rpc()` are captured independently.
+function tableCalls() {
   return getCalls()
     .filter((c) => c.method === 'from')
     .map((c) => c.args?.table)
+}
+
+function rpcCalls() {
+  return getCalls()
+    .filter((c) => c.method === 'rpc')
+    .map((c) => c.args?.name)
+}
+
+function dbCallCount() {
+  return getCalls().filter((c) => c.method === 'from' || c.method === 'rpc').length
+}
+
+// Kept for the assertions written against it in B2.
+function readTables() {
+  return tableCalls()
 }
 
 function buttons(host) {
@@ -179,6 +232,9 @@ function reset({ profile, matches = [], profiles = [], conversations = [], block
   globalThis.sessionStorage.clear()
   alertCalls.length = 0
   unhandled.length = 0
+  oneSignal.invocations = 0
+  storageSpy.setItem.length = 0
+  storageSpy.removeItem.length = 0
 }
 
 const profileOf = (overrides = {}) => ({
@@ -491,6 +547,9 @@ const F = [
       assert.equal(/CELEBRATION-ROUTE/.test(page.text()), false, 'no celebration navigation')
       assert.equal(readTables().includes('users'), false, 'no profile query with a null id')
       assert.equal(readTables().includes('match_history'), false, 'no weekly query with a null id')
+      assert.equal(dbCallCount(), 0, 'not one table query or RPC with a null id')
+      assert.deepEqual(rpcCalls(), [], 'no RPC calls with a null id')
+      assert.equal(oneSignal.invocations, 0, 'no OneSignal registration without an identity')
       assert.equal(realtime.channels, 0, 'no notification channel without an identity')
       assert.equal(globalThis.sessionStorage.length, 0, 'no acknowledgement written')
       assert.deepEqual(unhandled, [], 'no unhandled rejection')
@@ -520,6 +579,9 @@ const F = [
         assert.equal(/Start Your Questions/.test(page.text()), false, 'no onboarding CTA')
         assert.equal(readTables().includes('users'), false, 'no profile query with an unusable id')
         assert.equal(readTables().includes('match_history'), false, 'no weekly query with an unusable id')
+        assert.equal(dbCallCount(), 0, 'not one table query or RPC with an unusable id')
+        assert.deepEqual(rpcCalls(), [], 'no RPC calls with an unusable id')
+        assert.equal(oneSignal.invocations, 0, 'no OneSignal registration with an unusable id')
         assert.equal(realtime.channels, 0, 'no notification channel without an identity')
         assert.equal(globalThis.sessionStorage.length, 0, 'no acknowledgement written')
         assert.deepEqual(unhandled, [], 'no unhandled rejection')
@@ -577,7 +639,99 @@ const E = [
 
 // =======================================================================
 console.log('\nB2 Home — retrieval reliability\n')
-for (const entry of [...A, ...B, ...C, ...D, ...F, ...E]) await run(entry)
+// =======================================================================
+// G. Ownership: acknowledgement writes, OneSignal, instrumentation
+// =======================================================================
+const G = [
+  record('H-T22', 'Home never writes a celebration acknowledgement', async () => {
+    reset({ profile: profileOf(), matches: [{ id: 'h1', user_id: ME, week_id: WEEK, tier1_match_id: 'p1' }] })
+    globalThis.sessionStorage.setItem(ackKey(ME, WEEK), '1') // fixture, not a component write
+    globalThis.sessionStorage.setItem(ackKey(OTHER, WEEK), '1')
+    storageSpy.setItem.length = 0
+    storageSpy.removeItem.length = 0
+
+    // 1. a normal load with an eligible week
+    let page = await mountHome()
+    await settle()
+    assert.deepEqual(ackWrites(), [], 'no acknowledgement written by a normal load')
+    assert.equal(/CELEBRATION-ROUTE/.test(page.text()), false, 'already acknowledged: no navigation')
+    await page.unmount()
+
+    // 2. a failed load and its retry
+    state.readErrors = { users: { message: 'boom', code: 'XX000' } }
+    page = await mountHome()
+    assert.equal(/Try again/.test(page.text()), true, 'a failed load offers retry')
+    state.readErrors = {}
+    await click(buttonByText(page.host, /Try again/))
+    await settle()
+    assert.deepEqual(ackWrites(), [], 'no acknowledgement written by a retry')
+
+    // 3. sign-out: the existing removeItem cleanup is expected and is not a write
+    await click(buttonByText(page.host, /Sign Out/))
+    await settle()
+    assert.deepEqual(ackWrites(), [], 'sign-out writes no acknowledgement')
+    assert.equal(storageSpy.removeItem.includes(ackKey(ME, WEEK)), true, 'own acknowledgement removed on sign-out')
+    assert.equal(storageSpy.removeItem.includes(ackKey(OTHER, WEEK)), false, "another user's acknowledgement untouched")
+    await page.unmount()
+  }),
+
+  record('H-T23', 'a valid identity registers the OneSignal player once', async () => {
+    reset({ profile: profileOf() })
+    state.readErrors = { users: { message: 'first attempt fails', code: 'XX000' } }
+    resetCalls()
+    const page = await mountHome()
+    assert.equal(oneSignal.invocations, 0, 'no registration while the profile read failed')
+    state.readErrors = {}
+    await click(buttonByText(page.host, /Try again/))
+    await settle()
+    await settle()
+    assert.equal(oneSignal.invocations, 1, 'exactly one registration for the successful load')
+    const writes = getCalls().filter((c) => c.method === 'write' && c.args?.table === 'users')
+    assert.equal(
+      writes.some((c) => c.args?.payload?.onesignal_player_id === oneSignal.playerId),
+      true,
+      'the registration reached the users row',
+    )
+    await page.unmount()
+  }),
+
+  record('H-T24', 'an unusable identity never registers a OneSignal player', async () => {
+    for (const session of [{ user: null }, { user: {} }, { user: { id: '' } }, { user: { id: '   ' } }]) {
+      reset({ profile: profileOf() })
+      const realSession = state.auth.getSession
+      state.auth.getSession = async () => ({ data: { session }, error: null })
+      resetCalls()
+      try {
+        const page = await mountHome()
+        await settle()
+        assert.equal(oneSignal.invocations, 0, `no OneSignal call for ${JSON.stringify(session)}`)
+        assert.equal(tableCalls().length, 0, 'no table queries')
+        assert.deepEqual(rpcCalls(), [], 'no RPC calls')
+        assert.deepEqual(ackWrites(), [], 'no acknowledgement written')
+        await page.unmount()
+      } finally {
+        if (realSession) state.auth.getSession = realSession
+        else delete state.auth.getSession
+      }
+    }
+  }),
+
+  record('H-T25', 'the call log observes from() and rpc() independently', async () => {
+    reset({ profile: profileOf() })
+    resetCalls()
+    await client.from('users').select('id').maybeSingle()
+    await client.rpc('my_profile')
+    assert.equal(tableCalls().includes('users'), true, 'from() is observed with its table')
+    assert.equal(rpcCalls().includes('my_profile'), true, 'rpc() is observed with its name')
+    assert.equal(tableCalls().includes('my_profile'), false, 'an RPC is not reported as a table')
+    assert.equal(rpcCalls().includes('users'), false, 'a table read is not reported as an RPC')
+    assert.equal(dbCallCount(), 2, 'both kinds are counted')
+  }),
+]
+
+// =======================================================================
+console.log('\nB2 Home — retrieval reliability\n')
+for (const entry of [...A, ...B, ...C, ...D, ...F, ...E, ...G]) await run(entry)
 
 globalThis.alert = realAlert
 cleanupDom()

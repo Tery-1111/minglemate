@@ -18,7 +18,7 @@
 //   B  privacy     (C-T11, C-T12)
 //   C  photos      (C-T09, C-T10)
 //   D  recovery    (C-T14, C-T15, C-T16, C-T21)
-//   E  ack/timers  (C-T17..C-T20, C-T22)
+//   E  ack/timers  (C-T17..C-T20, C-T22, C-T27 replay)
 //   F  identity    (C-T23, C-T24)
 
 import assert from 'node:assert/strict'
@@ -120,6 +120,22 @@ client.channel = () => {
 }
 client.removeChannel = () => {}
 
+// sessionStorage write spy: proves the acknowledgement surface is written
+// exactly once and not re-written by a replay.
+function installSessionStorageSpy() {
+  const log = { setItem: [] }
+  const proto = Object.getPrototypeOf(globalThis.window.sessionStorage)
+  const originalSet = proto.setItem
+  proto.setItem = function setItem(key, value) {
+    log.setItem.push({ key: String(key), value: String(value) })
+    return originalSet.call(this, key, value)
+  }
+  return log
+}
+const storageSpy = installSessionStorageSpy()
+const ACK_PREFIX = 'mm.celebrated.v1:'
+const ackWrites = () => storageSpy.setItem.filter((call) => call.key.startsWith(ACK_PREFIX))
+
 // ---- DOM helpers -------------------------------------------------------
 async function settle(ms = 0) {
   await act(async () => {
@@ -153,10 +169,27 @@ async function mountCelebration() {
   }
 }
 
-function readTables() {
+// Database calls, split by kind so neither can hide inside the other:
+// `.from()` and `.rpc()` are captured independently.
+function tableCalls() {
   return getCalls()
     .filter((c) => c.method === 'from')
     .map((c) => c.args?.table)
+}
+
+function rpcCalls() {
+  return getCalls()
+    .filter((c) => c.method === 'rpc')
+    .map((c) => c.args?.name)
+}
+
+function dbCallCount() {
+  return getCalls().filter((c) => c.method === 'from' || c.method === 'rpc').length
+}
+
+// Kept for the assertions written against it in B2.
+function readTables() {
+  return tableCalls()
 }
 
 function buttons(host) {
@@ -196,6 +229,7 @@ function reset({ tier1 = P1, tier2 = P2, matches, profiles, conversations = [], 
     user_blocks: blocks,
   }
   globalThis.sessionStorage.clear()
+  storageSpy.setItem.length = 0
   unhandled.length = 0
   installStorageStub()
 }
@@ -630,6 +664,41 @@ const E = [
     await page.unmount()
   }),
 
+  record('C-T27', 'an already acknowledged week is not replayed', async () => {
+    // Control is C-T17 above: the same fixture with no acknowledgement reveals
+    // the partner and writes the key exactly once.
+    reset() // valid identity, this week's allocation, both partners eligible
+    globalThis.sessionStorage.setItem(ACK, '1') // this tab has already celebrated
+    storageSpy.setItem.length = 0 // ignore the fixture write
+    resetCalls()
+    const page = await mountCelebration()
+    await settle()
+
+    // The guard fires once the user and the allocation are both known.
+    assert.equal(/MATCHES-ROUTE/.test(page.text()), true, 'sent to Matches')
+    assert.equal(/It's a Match!/.test(page.text()), false, 'no reveal')
+    assert.equal(/Bea/.test(page.text()), false, 'no partner shown')
+    assert.equal(/Cleo/.test(page.text()), false, 'no fallback partner shown')
+    assert.equal(page.host.querySelector('[role="alert"]') !== null, false, 'not reported as a failure')
+    assert.equal(page.host.querySelector('[aria-busy="true"]') !== null, false, 'not left loading')
+
+    // No second write, and the stored acknowledgement is untouched.
+    assert.deepEqual(ackWrites(), [], 'no acknowledgement written again')
+    assert.equal(globalThis.sessionStorage.getItem(ACK), '1', 'acknowledgement unchanged')
+
+    // No reveal timer was armed: nothing appears after the full schedule.
+    await settle(2400)
+    assert.equal(/MATCHES-ROUTE/.test(page.text()), true, 'still on Matches')
+    assert.equal(/It's a Match!/.test(page.text()), false, 'no deferred reveal')
+    assert.deepEqual(ackWrites(), [], 'still no acknowledgement write')
+
+    // The partner reads are not even needed to reach that decision.
+    assert.equal(readTables().includes('profiles_public'), false, 'no partner profile reads')
+    assert.equal(readTables().includes('user_blocks'), false, 'no block reads')
+    assert.deepEqual(unhandled, [], 'no unhandled rejection')
+    await page.unmount()
+  }),
+
   record('C-T17b', 'the key is user+week scoped and Home reads the one it writes', async () => {
     // 1. The celebration writes exactly this key ...
     //    (Home's own fixtures are seeded here too, so the acknowledgement
@@ -768,6 +837,8 @@ const F = [
       for (const table of ['match_history', 'profiles_public', 'photos', 'conversations', 'user_blocks']) {
         assert.equal(readTables().includes(table), false, `no ${table} query with a null id`)
       }
+      assert.equal(dbCallCount(), 0, 'not one table query or RPC with a null id')
+      assert.deepEqual(rpcCalls(), [], 'no RPC calls with a null id')
       assert.equal(globalThis.sessionStorage.length, 0, 'no acknowledgement written')
       assert.deepEqual(unhandled, [], 'no unhandled rejection')
 
@@ -798,6 +869,8 @@ const F = [
         for (const table of ['match_history', 'profiles_public', 'photos', 'conversations', 'user_blocks']) {
           assert.equal(readTables().includes(table), false, `no ${table} query with an unusable id`)
         }
+        assert.equal(dbCallCount(), 0, 'not one table query or RPC with an unusable id')
+        assert.deepEqual(rpcCalls(), [], 'no RPC calls with an unusable id')
         assert.equal(globalThis.sessionStorage.length, 0, 'no acknowledgement written')
         assert.deepEqual(unhandled, [], 'no unhandled rejection')
         await page.unmount()
@@ -805,6 +878,18 @@ const F = [
         state.auth.getSession = realSession
       }
     }
+  }),
+
+  record('C-T28', 'the call log observes from() and rpc() independently', async () => {
+    reset()
+    resetCalls()
+    await client.from('match_history').select('id').maybeSingle()
+    await client.rpc('my_profile')
+    assert.equal(tableCalls().includes('match_history'), true, 'from() is observed with its table')
+    assert.equal(rpcCalls().includes('my_profile'), true, 'rpc() is observed with its name')
+    assert.equal(tableCalls().includes('my_profile'), false, 'an RPC is not reported as a table')
+    assert.equal(rpcCalls().includes('match_history'), false, 'a table read is not reported as an RPC')
+    assert.equal(dbCallCount(), 2, 'both kinds are counted')
   }),
 ]
 
