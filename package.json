@@ -11,10 +11,12 @@
     "test:otp": "node scripts/test-otp-flow.mjs",
     "test:section1-db": "node scripts/test-section1-production-migration.mjs",
     "section1:options": "node scripts/generate-section1-option-bank.mjs --write",
-    "verify": "node scripts/verify-section1-weights.mjs && node scripts/verify-matching-eligibility.mjs && node scripts/verify-weekly-generation-safety.mjs && node scripts/verify-matching-publication.mjs && node scripts/verify-payment-ticket.mjs && node scripts/generate-section1-option-bank.mjs --check && node scripts/verify-section1-question-mapping.mjs && node scripts/verify-section1-questionnaire.mjs && node scripts/verify-section2-isolation.mjs && node scripts/verify-section2-contact-rules.mjs && node scripts/verify-force-connect-pairing.mjs && node scripts/verify-production-payment-schema.mjs && node scripts/verify-users-delete-family-revoked.mjs && node scripts/verify-three-prices.mjs",
+    "verify": "node scripts/verify-section1-weights.mjs && node scripts/verify-matching-eligibility.mjs && node scripts/verify-weekly-generation-safety.mjs && node scripts/verify-matching-publication.mjs && node scripts/verify-payment-ticket.mjs && node scripts/generate-section1-option-bank.mjs --check && node scripts/verify-section1-question-mapping.mjs && node scripts/verify-section1-questionnaire.mjs && node scripts/verify-section2-isolation.mjs && node scripts/verify-section2-contact-rules.mjs && node scripts/verify-force-connect-pairing.mjs && node scripts/verify-production-payment-schema.mjs && node scripts/verify-users-delete-family-revoked.mjs && node scripts/verify-three-prices.mjs && node scripts/verify-wp2-payment-schema.mjs",
     "test:users-update": "node scripts/test-users-update-hardening.mjs",
     "test:matching-allocation": "node scripts/test-matching-allocation.mjs",
-    "test:parity-alignment": "node scripts/verify-matching-parity-alignment.mjs"
+    "test:parity-alignment": "node scripts/verify-matching-parity-alignment.mjs",
+    "test:wp2-payments": "node scripts/test-wp2-payment-initiation.mjs && node scripts/test-wp2-payment-callback.mjs && node scripts/test-wp2-payment-frontend.mjs",
+    "sql:wp2-production": "node scripts/gen-wp2-production-sql.mjs"
   },
   "dependencies": {
     "@sentry/react": "^10.75.0",

@@ -76,10 +76,10 @@ Run these in order, after the chain in each case:
       asks whether a paid unlock has a succeeded intent behind it, whether a
       non-standard trial expiry has a grant that states a reason, whether the
       reveal disagrees with the question count, and whether anyone holds the
-      admin role with no record of how. `payment_ops_tick()` raises those findings
-      onto the same channel as a stuck payment (step 1.2), and section **10
-      ENTITLEMENTS** of `inspect_state.sql` reports coverage, the unexplained
-      grants and the live findings.
+      admin role with no record of how. `inspect_state.sql` reports those
+      findings in section **10 ENTITLEMENTS**, next to the coverage and the
+      unexplained grants; `public.payment_review_queue` lists every payment that
+      needs a human (see step 1.2).
 
 - [ ] **1.1b** `supabase/migrations/20261015120000_rls_closure_precondition_tables.sql`
       — apply this **as well** (same paste, or `supabase db push`). It is a
@@ -133,19 +133,118 @@ Run these in order, after the chain in each case:
       SCRIPTS** of `inspect_state.sql`, read from the constraint in the catalog —
       not from the file's presence.
 
-- [ ] **1.2** Give the scheduled ops tick a channel — **this is what makes a stuck unlock reach you.** The payment stage schedules `public.payment_ops_tick()` every five minutes: it expires abandoned M-Pesa pushes, raises one alert per paid-but-not-unlocked intent, raises the entitlement findings of step 1.1, and delivers them.
+- [ ] **1.1d** `supabase/migrations/20261206120000_payment_reliability_state.sql`
+      — apply **after 1.1c**. Its production change record is
+      `supabase/sql/production/20261206120000_production_payment_reliability_state.sql`
+      and it is the same file's statements plus a post-check, so apply either
+      one (the production record asserts its own result and rolls back if
+      anything is missing).
 
-      a. Enable **pg_cron** and **pg_net** (Dashboard → Database → Extensions). Without pg_cron the chain still applied fine — it printed the `cron.schedule` statement for you — but nothing ticks, so nothing alerts.
+      It is the payment-reliability state model: `payment_intents.status` gains
+      `submitted`, `submission_state` distinguishes never-submitted /
+      acknowledged / rejected / ambiguous, `purchase_key` (a stored generated
+      column) plus the partial unique index
+      `payment_intents_unresolved_purchase_uidx` make **one unresolved payment
+      per purchase** a database invariant rather than an application pre-check,
+      and the settlement columns record what each payment actually bought
+      (`entitlement_existed_before`, `entitlement_state`,
+      `refund_review_required` / `_reason` / `_flagged_at`, `paid_at`,
+      `settled_at`, `unresolved_released_at`). It adds
+      `public.release_unresolved_payment_intent()` — the only evidence-backed
+      way out of the unresolved set — and the read-only operator view
+      `public.payment_review_queue`.
 
-      b. Store your webhook URL in Vault, in the SQL editor, so it never lands in a file:
+      **Additive only.** No table or column is dropped, no row is deleted, no
+      entitlement rule is redefined, and the single index refuses to be created
+      over pre-existing duplicate unresolved purchases (it names them and stops
+      rather than deleting anything).
 
-      ```sql
-      select vault.create_secret('https://hooks.slack.com/services/…', 'OPS_ALERT_WEBHOOK_URL');
-      ```
+      **It needs no alerting.** This step does not create or call
+      `ops_alerts`, `raise_payment_anomaly_alerts()`, `dispatch_ops_alerts()`,
+      `payment_ops_tick()`, `expire_stale_payment_intents()` or
+      `payment_intent_anomalies` — those do not exist on the production project
+      and alert dispatch is out of scope for this change. Exceptions are
+      recorded in the columns above and listed by `payment_review_queue`.
 
-      Slack, Discord and Telegram all accept the body the tick sends (the message is carried under both `text` and `content`, and each service ignores the key it does not know). For Telegram, put `?chat_id=<id>` in the URL — the sender never sees a chat id.
+      Verify with `node scripts/verify-wp2-payment-schema.mjs` (static) and
+      `node scripts/test-wp2-payment-initiation.mjs` /
+      `node scripts/test-wp2-payment-callback.mjs` (the real SQL and the real
+      Edge Function code against an in-memory Postgres).
 
-      **Without the secret nothing breaks and nothing is lost:** the alert is still recorded in `public.ops_alerts`, its row says why it could not be delivered, and `inspect_state.sql` reports the undelivered count as a WARN. That is deliberately a visible failure rather than a silent one — a webhook that starts rejecting alerts (404, revoked token) shows up in the same report, because the tick reads the webhook's answer back from `net._http_response` instead of assuming a POST that pg_net accepted was a message that arrived.
+- [ ] **1.1e** `supabase/migrations/20261206130000_payment_status_rpc.sql`
+      — apply **after 1.1d** (it reads `purchase_key`).
+
+      It adds `public.my_payment_status(p_purpose, p_recipient_user_id)`, the
+      buyer-only interface the Payment screen now uses instead of inferring
+      "paid" from the entitlement tables. Identity is `auth.uid()` and it
+      filters on it internally, so the purchase argument cannot be used to read
+      another buyer's row; it publishes no callback key, no phone, no provider
+      credential and no recipient identity. Executable by `authenticated` and
+      `service_role` only, `SECURITY DEFINER` with a pinned `search_path`.
+
+      Without it the Payment screen cannot distinguish awaiting / unresolved /
+      succeeded / failed, so apply it with 1.1d rather than later.
+
+- [ ] **1.2** **Give the unresolved payments an owner — the manual reconciliation
+      procedure.** There is no scheduled job and no alert channel for this, and
+      this change does not add one: `payment_ops_tick()`,
+      `expire_stale_payment_intents()`, `raise_payment_anomaly_alerts()`,
+      `dispatch_ops_alerts()`, `ops_alerts` and `payment_intent_anomalies` are
+      **not present** on the production project. A stuck payment is therefore
+      found by looking, and cleared by a person who writes down why. The full
+      procedure is in
+      [`docs/MANUAL-PAYMENT-RECONCILIATION.md`](docs/MANUAL-PAYMENT-RECONCILIATION.md);
+      the short version:
+
+      a. **Find them.** Any row in `public.payment_review_queue` (a read-only
+         view) is a payment a human has to look at: it carries the intent id,
+         the purchase, `status`, `submission_state`, the verification result,
+         `refund_review_required` / `_reason`, the receipt rows awaiting review,
+         `attribution_error` and the last release attempt.
+
+      b. **Look for money before you look for an error.** For an intent whose
+         submission is unresolved (`submission_state = 'ambiguous'`, or a
+         `checkout_request_id` that never produced a callback) the only question
+         that matters is whether the customer was charged. Check, in this order:
+         the M-Pesa statement for the paying number in the request window; the
+         Daraja transaction-status answer already stored on the row
+         (`verification_state`, `verification_result_code`,
+         `verification_result_desc`, `verification_checked_at`); and any callback
+         that arrived later (`settled_at`, `late_callback_at`,
+         `mpesa_transaction_id`). A **late callback settles the intent by itself**
+         — do not release a row a genuine callback is about to settle.
+
+      c. **Only release what the evidence says was not collected.** A release is
+         `select public.release_unresolved_payment_intent('<intent-uuid>',
+         '<why>', '<the evidence you looked at>');` run by the project owner in
+         the Supabase SQL editor, or by a caller holding the service role. The
+         function is not executable by `anon` or `authenticated`, so there is no
+         signed-in way to run it. Both strings are mandatory and are stored
+         verbatim, and the evidence must begin with `Operator: <name>.` because
+         the function records no person identity.
+
+      d. **Inconclusive evidence means do nothing.** The purchase stays blocked
+         (that is finding D2: a replacement purchase is refused while one is
+         unresolved) until either the provider settles it or a person can show
+         it was not collected. Leaving a row locked is a correctness choice, not
+         an outage: `my_payment_status()` keeps telling the buyer it is being
+         confirmed, and no second charge can be started.
+
+      e. **What the release records.** It is a single locked transition out of
+         the unresolved set: it refuses a `succeeded` payment outright, refuses
+         an already-final row, and writes `status='failed'`, your reason as
+         `status_reason`, the evidence as `unresolved_release_evidence`, plus
+         `unresolved_released_by = null`, `unresolved_released_by_role =
+         'service_context'`, `unresolved_release_previous_status`,
+         `unresolved_released_at` and `settled_at`. That is the audit trail;
+         there is no silent path, and there is no person identity because the
+         database cannot establish one — which is why the evidence string must
+         name the operator.
+
+      **It does not refund anything, and it must not be used as one.** A second
+      genuine collection is recorded (`payment_receipts`) and flagged
+      (`refund_review_required`) for a human to refund through M-Pesa. No code in
+      this package moves money back.
 
 - [ ] **1.3** Insert yourself as admin (get your UUID from Dashboard → Authentication → Users):
 
@@ -280,17 +379,18 @@ must get `42501 Forbidden`, not rows.
 - [ ] **6.8** **Photos:** try a 10 MB upload → blocked with message; rename a `.txt` to `.jpg` → blocked by magic-byte sniff.
 - [ ] **6.9** **Headers:** external scan (securityheaders.com) → grade A or better.
 - [ ] **6.10** **Account settings:** Settings page loads and pause toggle flips `users.profile_status`; a blocked user cannot insert a message (RLS rejects); delete-account flow anonymizes sent messages and removes the auth user.
-- [ ] **6.11** **Ops tick:** run it once by hand while you are watching the channel —
-      `select public.payment_ops_tick();` returns
-      `{expired, raised, dispatched}`, and
-      `select kind, subject, delivered_at, delivery_error from public.ops_alerts order by created_at desc limit 5;`
-      shows what was raised and whether the channel accepted it. On a healthy
-      database the tick returns zeros (nothing to expire, nothing to raise); a
-      `delivered_at` that stays null with a `delivery_error` is the alert
-      module telling you your channel is wrong, which is exactly what it is for.
-      To see a real alert without breaking anything, insert a fake stuck intent
-      (see the payment stage's verification notes), run the tick, and then delete
-      the intent and its alert row.
+- [ ] **6.11** **Reconciliation:** open `public.payment_review_queue` and read the
+      rows. For one of them, follow
+      [`docs/MANUAL-PAYMENT-RECONCILIATION.md`](docs/MANUAL-PAYMENT-RECONCILIATION.md)
+      end to end on a test purchase: an ambiguous submission shows up there, a
+      release without a reason or evidence is refused, a release attempted by a
+      signed-in user is refused with permission denied, an authorised release
+      writes `status='failed'` plus `unresolved_release_previous_status` and
+      `unresolved_release_evidence` with `unresolved_released_by` null and
+      `unresolved_released_by_role='service_context'`, and a `succeeded` intent
+      is refused outright.
+      A genuine late callback that arrives *after* a release attempt still
+      settles the payment — release is not a lock.
 
 - [ ] **6.12** **Entitlement evidence:** the same question as 6.5's payment
       replay, asked of every other grant. After the account you signed up in 6.1
