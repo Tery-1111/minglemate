@@ -3,6 +3,9 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import './Chat.css'
 
+// Typed chat is disabled by product decision. Guided bot questions only.
+const TYPED_CHAT_ENABLED = false
+
 const section2Questions = [
   "If we were matched by the algorithm, what would you hope to learn about me before meeting in person?",
   "What do you feel are your strongest traits that a partner should know about, and what are your weaknesses they should understand?",
@@ -685,7 +688,7 @@ export default function Chat() {
               : 'This match has ended.'}
           </span>
         </div>
-      ) : (
+      ) : TYPED_CHAT_ENABLED ? (
       <div className="chat-input-area">
         {sendError && (
           <div className="chat-error" role="alert">{sendError}</div>
@@ -706,7 +709,7 @@ export default function Chat() {
           {sending ? '...' : '➤'}
         </button>
       </div>
-      )}
+      ) : null}
     </div>
   )
 }
