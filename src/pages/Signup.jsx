@@ -67,8 +67,7 @@ export default function Signup() {
 
       // Analytics: signup failed (no error text is sent, it could hold personal data).
       track('signup_failed');
-      setError(err.message || 'An error occurred during account registration.');
-      console.error('Signup pipeline error:', err);
+      setError("We couldn't create your account right now. Please try again.");
     } finally {
       setLoading(false);
     }
