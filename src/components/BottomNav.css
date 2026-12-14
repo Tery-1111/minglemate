@@ -21,7 +21,7 @@
   color: var(--text-muted);
   font-size: 10px;
   padding: 3px 0;
-  opacity: 0.6;
+  opacity: 1;
   cursor: pointer;
   transition: color var(--dur-fast) ease, opacity var(--dur-fast) ease;
 }
