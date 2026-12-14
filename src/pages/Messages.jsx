@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { signPhotoUrls } from '../lib/photoUrls'
 import BottomNav from '../components/BottomNav'
+import TopBadge from '../components/TopBadge'
 import './Messages.css'
 
 // MESSAGES: one conversation list built from all pairing sources —
@@ -193,6 +194,7 @@ export default function Messages() {
 
   return (
     <div className="messages-page page-with-nav">
+      <div className="top-badge-row"><TopBadge /></div>
       <header className="messages-header">
         <h1 className="messages-title">Messages</h1>
       </header>
