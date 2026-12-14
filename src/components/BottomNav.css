@@ -6,7 +6,7 @@
   display: flex;
   background: var(--surface);
   border-top: 1px solid var(--border);
-  padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+  padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
   z-index: 50;
 }
 
@@ -15,14 +15,15 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  gap: 1px;
   background: none;
   border: none;
   color: var(--text-muted);
-  font-size: 11px;
-  padding: 6px 0;
+  font-size: 10px;
+  padding: 3px 0;
+  opacity: 1;
   cursor: pointer;
-  transition: color var(--dur-fast) ease;
+  transition: color var(--dur-fast) ease, opacity var(--dur-fast) ease;
 }
 
 .bottom-nav .nav-btn:focus-visible {
@@ -33,17 +34,36 @@
 
 .bottom-nav .nav-btn.active {
   color: var(--accent);
+  opacity: 1;
+  font-size: 11px;
 }
 
 .bottom-nav .nav-icon {
   font-size: 20px;
   line-height: 1;
+  display: inline-flex;
+  transition: transform var(--dur-fast) ease;
 }
 
 .bottom-nav .nav-label {
   font-weight: 600;
 }
 
+.bottom-nav .nav-btn.active .nav-icon {
+  transform: scale(1.2);
+}
+
+.bottom-nav .nav-btn.active .nav-label {
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bottom-nav .nav-btn,
+  .bottom-nav .nav-icon {
+    transition: none;
+  }
+}
+
 .page-with-nav {
-  padding-bottom: 76px;
+  padding-bottom: 64px;
 }

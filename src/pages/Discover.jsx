@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { signPhotoUrls } from '../lib/photoUrls'
 import BottomNav from '../components/BottomNav'
+import TopBadge from '../components/TopBadge'
 import FadeImage from '../components/FadeImage'
 import './Discover.css'
 
@@ -117,6 +118,7 @@ export default function Discover() {
   if (loading) {
     return (
       <div className="discover-page page-with-nav">
+        <div className="top-badge-row"><TopBadge /></div>
         <header className="discover-header">
           <div>
             <h1 className="discover-title">Discover</h1>
@@ -147,6 +149,7 @@ export default function Discover() {
 
   return (
     <div className="discover-page page-with-nav">
+      <div className="top-badge-row"><TopBadge /></div>
       <header className="discover-header">
         <div>
           <h1 className="discover-title">Discover</h1>
