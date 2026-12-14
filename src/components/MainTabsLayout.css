@@ -1,5 +1,6 @@
 /* Wrapper for the four main screens. The slide moves the screen with position:relative + left only. Anything that creates a new layer on this wrapper would drag the fixed bottom bar along with the screen, so do not add layer-creating properties here. */
 .tabs-shell {
+  overflow-x: hidden;
   overflow-x: clip;
   touch-action: pan-y pinch-zoom;
 }

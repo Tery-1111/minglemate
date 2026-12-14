@@ -35,10 +35,10 @@ export default function MainTabsLayout() {
   // Download the other three screens in the background so switching to them
   // never shows a loading screen. These are the same modules App.jsx lazy-loads.
   useEffect(() => {
-    import('../pages/Discover')
-    import('../pages/Matches')
-    import('../pages/Messages')
-    import('../pages/Profile')
+    import('../pages/Discover').catch(() => {})
+    import('../pages/Matches').catch(() => {})
+    import('../pages/Messages').catch(() => {})
+    import('../pages/Profile').catch(() => {})
   }, [])
 
   function onTouchStart(e) {
