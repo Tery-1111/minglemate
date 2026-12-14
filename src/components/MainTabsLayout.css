@@ -1,0 +1,35 @@
+/* Wrapper for the four main screens. The slide moves the screen with position:relative + left only. Anything that creates a new layer on this wrapper would drag the fixed bottom bar along with the screen, so do not add layer-creating properties here. */
+.tabs-shell {
+  overflow-x: hidden;
+  overflow-x: clip;
+  touch-action: pan-y pinch-zoom;
+}
+
+.tabs-page {
+  position: relative;
+}
+
+@keyframes tabs-slide-forward {
+  from { left: 40px; }
+  to { left: 0; }
+}
+
+@keyframes tabs-slide-back {
+  from { left: -40px; }
+  to { left: 0; }
+}
+
+.tabs-page--forward {
+  animation: tabs-slide-forward 220ms ease-out both;
+}
+
+.tabs-page--back {
+  animation: tabs-slide-back 220ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tabs-page--forward,
+  .tabs-page--back {
+    animation: none;
+  }
+}
