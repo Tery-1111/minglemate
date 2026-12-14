@@ -88,7 +88,7 @@ export default function PhotoUpload() {
     }
 
     setLoading(false)
-    navigate('/interests')
+    navigate('/home')
   }
 
   return (

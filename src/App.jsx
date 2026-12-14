@@ -23,6 +23,7 @@ import ResetPassword from './pages/ResetPassword'
 const ProfileSetup = lazy(() => import('./pages/ProfileSetup'))
 const PhotoUpload = lazy(() => import('./pages/PhotoUpload'))
 const Interests = lazy(() => import('./pages/Interests'))
+const Setup = lazy(() => import('./pages/Setup'))
 const Home = lazy(() => import('./pages/Home'))
 const Section1 = lazy(() => import('./pages/Section1'))
 const Section2 = lazy(() => import('./pages/Section2'))
@@ -103,7 +104,9 @@ function App() {
         <Route path='/verify-code' element={<VerifyCode />} />
         <Route path='/forgot-password' element={<ForgotPassword />} />
         <Route path='/reset-password' element={<ResetPassword />} />
-        <Route path='/profile-setup' element={<AuthGuard><Suspense fallback={<RouteFallback />}><ProfileSetup /></Suspense></AuthGuard>} />
+        <Route path='/profile-setup' element={<AuthGuard><Suspense fallback={<RouteFallback />}><ProfileSetup mode="basics" /></Suspense></AuthGuard>} />
+        <Route path='/profile-contact' element={<AuthGuard><Suspense fallback={<RouteFallback />}><ProfileSetup mode="contact" /></Suspense></AuthGuard>} />
+        <Route path='/setup' element={<AuthGuard><Suspense fallback={<RouteFallback />}><Setup /></Suspense></AuthGuard>} />
         <Route path='/photo-upload' element={<AuthGuard><Suspense fallback={<RouteFallback />}><PhotoUpload /></Suspense></AuthGuard>} />
         <Route path='/interests' element={<AuthGuard><Suspense fallback={<RouteFallback />}><Interests /></Suspense></AuthGuard>} />
         <Route path='/home' element={<AuthGuard><Suspense fallback={<RouteFallback />}><Home /></Suspense></AuthGuard>} />
