@@ -125,6 +125,7 @@ export default function Matches() {
     // No fake counts, no invented users, never "loading forever".
     return (
       <div className="matches-page" aria-busy="true">
+        <div className="top-badge-row"><TopBadge /></div>
         <header className="matches-header">
           <h1 className="matches-title display">Matches</h1>
         </header>
@@ -144,6 +145,7 @@ export default function Matches() {
   if (error) {
     return (
       <div className="matches-page">
+        <div className="top-badge-row"><TopBadge /></div>
         <div className="matches-empty">
           <div className="brand-roundel">M</div>
           <h2 className="matches-empty-title display">Couldn't load matches</h2>
@@ -163,6 +165,7 @@ export default function Matches() {
   if (!hasAny) {
     return (
       <div className="matches-page">
+        <div className="top-badge-row"><TopBadge /></div>
         <div className="matches-empty">
           <div className="brand-roundel">M</div>
           <h2 className="matches-empty-title display">No matches yet</h2>

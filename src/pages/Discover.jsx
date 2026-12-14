@@ -118,6 +118,7 @@ export default function Discover() {
   if (loading) {
     return (
       <div className="discover-page page-with-nav">
+        <div className="top-badge-row"><TopBadge /></div>
         <header className="discover-header">
           <div>
             <h1 className="discover-title">Discover</h1>

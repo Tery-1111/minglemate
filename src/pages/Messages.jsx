@@ -186,6 +186,7 @@ export default function Messages() {
   if (loading) {
     return (
       <div className="messages-page page-with-nav">
+        <div className="top-badge-row"><TopBadge /></div>
         <div className="messages-loading">Loading conversations…</div>
         <BottomNav />
       </div>
