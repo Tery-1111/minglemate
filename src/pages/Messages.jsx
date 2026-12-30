@@ -13,7 +13,6 @@ export default function Messages() {
   const navigate = useNavigate()
   const [items, setItems] = useState(null)
   const [loading, setLoading] = useState(true)
-  const [myId, setMyId] = useState(null)
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -32,7 +31,6 @@ export default function Messages() {
     const { data: { session } } = await supabase.auth.getSession()
     if (!session) { navigate('/'); return }
     const uid = session.user.id
-    setMyId(uid)
 
     // 1) Qrashe pairs (matches table, either side, active)
     const { data: qrasheRows } = await supabase

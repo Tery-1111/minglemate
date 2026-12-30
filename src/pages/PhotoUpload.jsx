@@ -31,9 +31,34 @@ export default function PhotoUpload() {
     return resizeImage(file, 1200, 0.85)
   }
 
-  function handleFileSelect(e, key) {
+  async function sniffMagic(file, bytes, offset = 0) {
+    const head = new Uint8Array(await file.slice(offset, offset + bytes.length).arrayBuffer())
+    return bytes.every((b, i) => head[i] === b)
+  }
+
+  async function validatePhoto(file) {
+    const isJpeg = file.type === 'image/jpeg' && await sniffMagic(file, [0xFF, 0xD8, 0xFF])
+    const isPng = file.type === 'image/png' && await sniffMagic(file, [0x89, 0x50, 0x4E, 0x47])
+    const isWebp = file.type === 'image/webp' && await sniffMagic(file, [0x57, 0x45, 0x42, 0x50], 8)
+    if (!isJpeg && !isPng && !isWebp) {
+      return 'Only JPG, PNG, or WebP images are allowed.'
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      return 'Image is too large. Maximum size is 5 MB.'
+    }
+    return ''
+  }
+
+  async function handleFileSelect(e, key) {
     const file = e.target.files[0]
     if (!file) return
+    const problem = await validatePhoto(file)
+    if (problem) {
+      setError(problem)
+      e.target.value = ''
+      return
+    }
+    setError('')
     setPhotos(prev => ({ ...prev, [key]: file }))
     setPreviews(prev => ({ ...prev, [key]: URL.createObjectURL(file) }))
   }
@@ -61,6 +86,12 @@ export default function PhotoUpload() {
 
     for (const slot of slots) {
       const originalFile = photos[slot.key]
+      const problem = await validatePhoto(originalFile)
+      if (problem) {
+        setError(problem)
+        setLoading(false)
+        return
+      }
       const file = await convertToJpeg(originalFile)
       const path = `${userId}/${slot.key}.jpg`
 

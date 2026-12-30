@@ -88,7 +88,35 @@ async function classifyPublishFailure(
   }
 }
 
+const ALLOWED_ORIGINS = [
+  'https://minglemate.vercel.app',
+  'https://minglemate-ax7f.vercel.app',
+  'http://localhost:5173',
+  'http://localhost:3000'
+]
+
+function corsFor(req: Request) {
+  const origin = req.headers.get('Origin') || ''
+  return {
+    'Access-Control-Allow-Origin': ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    Vary: 'Origin'
+  }
+}
+
+function json(req: Request, body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsFor(req), 'Content-Type': 'application/json' }
+  })
+}
+
 serve(async (req) => {
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', { headers: corsFor(req) })
+  }
+
   // H5 fix: only admins or the cron/service may run the generator.
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
   const presentedKey = req.headers.get('apikey') || ''
@@ -113,7 +141,7 @@ serve(async (req) => {
       }
     }
     if (!authorized) {
-      return new Response(JSON.stringify({ error: 'Forbidden' }), { status: 403 })
+      return json(req, { error: 'Forbidden' }, 403)
     }
   }
 
@@ -131,10 +159,10 @@ serve(async (req) => {
     .rpc('begin_match_generation', { p_week_id: weekId })
 
   if (generationError || generation === null || generation === undefined) {
-    return new Response(JSON.stringify({
+    return json(req, {
       error: 'generation_begin_failed',
       detail: generationError?.message ?? 'no generation returned'
-    }), { status: 500 })
+    }, 500)
   }
 
   // Eligibility is decided by the database, not by the caller: only accounts
@@ -151,12 +179,12 @@ serve(async (req) => {
     .eq('profile_status', 'active')
 
   if (usersError) {
-    return new Response(JSON.stringify({ error: usersError.message }), { status: 400 })
+    return json(req, { error: usersError.message }, 400)
   }
 
   const userIds = (users || []).map(user => user.id)
   if (userIds.length === 0) {
-    return new Response(JSON.stringify({
+    return json(req, {
       success: true,
       generation,
       matchesProcessed: 0,
@@ -168,7 +196,7 @@ serve(async (req) => {
       excludedBlankCampus: 0,
       excludedInvalidGender: 0,
       invalidQuestionnaires: 0
-    }), { status: 200 })
+    }, 200)
   }
 
   const { data: responses, error: responsesError } = await supabase
@@ -177,7 +205,7 @@ serve(async (req) => {
     .in('user_id', userIds)
 
   if (responsesError) {
-    return new Response(JSON.stringify({ error: responsesError.message }), { status: 400 })
+    return json(req, { error: responsesError.message }, 400)
   }
 
   // `responses_array` is a nullable text[] written by the client, so a row can be
@@ -220,7 +248,7 @@ serve(async (req) => {
     .from('user_blocks')
     .select('blocker_id, blocked_id')
   if (blocksError) {
-    return new Response(JSON.stringify({ error: 'restriction_query_failed', detail: blocksError.message }), { status: 500 })
+    return json(req, { error: 'restriction_query_failed', detail: blocksError.message }, 500)
   }
   const blockedPairs = new Set<string>()
   for (const b of blockRows || []) {
@@ -292,7 +320,7 @@ serve(async (req) => {
   if (lastWeekError) {
     // Same reasoning as the block list: an unreadable history must not be read
     // as "nobody matched last week", or we would silently serve repeats.
-    return new Response(JSON.stringify({ error: 'repeat_query_failed', detail: lastWeekError.message }), { status: 500 })
+    return json(req, { error: 'repeat_query_failed', detail: lastWeekError.message }, 500)
   }
 
   // Repeat pairs are stored in the canonical, direction-free `a|b` form so a
@@ -313,7 +341,7 @@ serve(async (req) => {
   } catch (err) {
     const code = (err as { code?: string }).code ?? 'allocation_failed'
     console.error('allocation failed', { error: (err as Error).message, code })
-    return new Response(JSON.stringify({ error: code, detail: (err as Error).message }), { status: 500 })
+    return json(req, { error: code, detail: (err as Error).message }, 500)
   }
 
   const deliveredAt = releaseTimestamp()
@@ -330,20 +358,20 @@ serve(async (req) => {
   ]
   for (const [tier, a, b] of publishedPairs) {
     if (!eligibleById.has(a) || !eligibleById.has(b)) {
-      return new Response(JSON.stringify({ error: 'validation_failed', detail: `${tier} ${a}/${b} is outside the eligible population` }), { status: 500 })
+      return json(req, { error: 'validation_failed', detail: `${tier} ${a}/${b} is outside the eligible population` }, 500)
     }
     if (blockedPairs.has(pairKey(a, b))) {
-      return new Response(JSON.stringify({ error: 'validation_failed', detail: `${tier} ${a}/${b} is a blocked pair` }), { status: 500 })
+      return json(req, { error: 'validation_failed', detail: `${tier} ${a}/${b} is a blocked pair` }, 500)
     }
     if (campusOf.get(a) !== campusOf.get(b)) {
-      return new Response(JSON.stringify({ error: 'validation_failed', detail: `${tier} ${a}/${b} is not a same-campus pair` }), { status: 500 })
+      return json(req, { error: 'validation_failed', detail: `${tier} ${a}/${b} is not a same-campus pair` }, 500)
     }
     if (!areEligibleCandidates(
       { id: a, gender: genderOf.get(a) ?? null, campus_id: campusOf.get(a) ?? null },
       { id: b, gender: genderOf.get(b) ?? null, campus_id: campusOf.get(b) ?? null },
       blockedPairs
     )) {
-      return new Response(JSON.stringify({ error: 'validation_failed', detail: `${tier} ${a}/${b} is not an eligible pair` }), { status: 500 })
+      return json(req, { error: 'validation_failed', detail: `${tier} ${a}/${b} is not an eligible pair` }, 500)
     }
   }
 
@@ -421,11 +449,11 @@ serve(async (req) => {
     }
 
     if (historyError) {
-      return new Response(JSON.stringify({
+      return json(req, {
         error: fenced ?? 'publish_failed',
         detail: message,
         generation
-      }), { status: fenced ? 409 : 500 })
+      }, fenced ? 409 : 500)
     }
   }
 
@@ -437,14 +465,14 @@ serve(async (req) => {
       expected: historyRows.length,
       published
     })
-    return new Response(JSON.stringify({
+    return json(req, {
       error: 'publish_count_mismatch',
       detail: `${published} rows published, ${historyRows.length} expected`,
       generation
-    }), { status: 500 })
+    }, 500)
   }
 
-  return new Response(JSON.stringify({
+  return json(req, {
     success: true,
     generation,
     published: historyRows.length,
@@ -459,7 +487,7 @@ serve(async (req) => {
     excludedInvalidGender,
     invalidQuestionnaires: invalidQuestionnaires.length,
     deliveredAt
-  }), { status: 200 })
+  }, 200)
 })
 
 function getWeekId(date = new Date()): string {

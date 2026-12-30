@@ -77,17 +77,6 @@ export default function Settings() {
     setNotifSaving(false)
   }
 
-  async function unblock(blockedId) {
-    const { error } = await supabase
-      .from('user_blocks')
-      .delete()
-      .eq('blocker_id', me.id)
-      .eq('blocked_id', blockedId)
-    if (!error) {
-      setBlocked(prev => prev.filter(b => b.blocked_id !== blockedId))
-    }
-  }
-
   async function confirmDelete() {
     // Type-to-confirm: the word DELETE, exactly. The ref closes a race where
     // rapid synchronous clicks land before React commits the `deleting` state.
