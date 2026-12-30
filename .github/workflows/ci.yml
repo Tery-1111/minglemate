@@ -1,0 +1,115 @@
+# Pull-request and main-branch verification for MingleMate.
+# Installs from the lockfile, then runs the project's lint, production
+# build, verify suite, and secret-free test scripts.
+#
+# Not run here (need extra tooling or hosted credentials):
+#   npm run test:matching-allocation  — Python + NetworkX oracle
+#   npm run test:parity-alignment     — local Docker Supabase Postgres
+#   scripts/verify-rls-closure.mjs    — local Supabase stack
+#   scripts/verify-entitlement-clamp.mjs
+#   scripts/e2e-matching-test.mjs     — staging Supabase keys
+
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+  build:
+    name: Production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Production build
+        run: npm run build
+
+  verify:
+    name: Verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify
+        run: npm run verify
+
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: OTP flow tests
+        run: npm run test:otp
+
+      - name: Section 1 production migration tests
+        run: npm run test:section1-db
+
+      - name: Users update hardening tests
+        run: npm run test:users-update
+
+      - name: WP2 payment tests
+        run: npm run test:wp2-payments
