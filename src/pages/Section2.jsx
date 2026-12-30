@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
+import { BrandLogo } from '../components/BrandLogo'
 import './Section2.css'
 
 // Authoritative question bank — the single source of truth for both
@@ -199,6 +200,7 @@ export default function Section2() {
         >
           ←
         </button>
+        <BrandLogo variant="mark" className="brand-logo--sm" />
         <span className="s2-progress-text">
           Question {currentQuestionNumber} of {section2Questions.length}
         </span>

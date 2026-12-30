@@ -16,7 +16,7 @@
 }
 
 .matches-title {
-  font-size: var(--fs-title);
+  font-size: var(--fs-title-fluid);
   font-weight: 600;
   line-height: var(--lh-tight);
   margin: 0;
@@ -203,4 +203,34 @@
 
 @media (hover: none) {
   .match-open-hint { display: none; }
+}
+
+/* ------------------------------------------------------------
+   Desktop (768px+): the three tiers read as three parallel
+   columns instead of a vertical stack.
+   ------------------------------------------------------------ */
+@media (min-width: 768px) {
+  .matches-page {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-5);
+    align-items: start;
+    max-width: 1040px;
+  }
+
+  .top-badge-row,
+  .matches-header,
+  .matches-empty,
+  .matches-loading {
+    grid-column: 1 / -1;
+  }
+
+  .matches-page section { margin-bottom: 0; }
+
+  /* Qrashe lists can be longer — let its column scroll naturally */
+  .matches-page section:last-child {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
 }
