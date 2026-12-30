@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
+import { fetchOnboardingStatus, finalizeOnboarding, onboardingRedirect } from '../lib/onboarding'
 
 // Single choke point for route authentication. Replaces the 14
 // copy-pasted per-page checks that failed silently:
@@ -19,6 +20,10 @@ export default function AuthGuard({ children }) {
     let alive = true
 
     async function check() {
+      // A redirect is re-derived on every pathname change; clear the stale
+      // target first so the loading screen shows instead of a spinner loop.
+      setState(prev => (prev.status === 'redirect' ? { status: 'loading', error: null } : prev))
+
       // getUser() validates the token against the server (getSession
       // trusts locally-stored state, which can be expired/garbage).
       const { data, error } = await supabase.auth.getUser()
@@ -46,6 +51,43 @@ export default function AuthGuard({ children }) {
       // pass straight through and never see the code screen.
       if (!data.user.email_confirmed_at) {
         setState({ status: 'unconfirmed', error: null, email: data.user.email })
+        return
+      }
+      // Onboarding gate: the database decides which step is pending, and
+      // onboardingRedirect decides whether this path is one of them.
+      let result = await fetchOnboardingStatus(supabase)
+      if (!alive) return
+      if (result.error) {
+        setState({ status: 'error', error: 'We could not check your account setup. Please try again.' })
+        return
+      }
+      // An RPC that answered with neither data nor an error told us nothing
+      // about progress. The gate stands down rather than locking a verified
+      // user out of the app on a question it cannot answer.
+      if (!result.data) {
+        setState({ status: 'authed', error: null })
+        return
+      }
+      let s = result.data
+      if (s.next_step === 'no_profile_row') {
+        setState({ status: 'error', error: 'Your account has no profile record. Please contact support.' })
+        return
+      }
+      // Everything is filled in but the row was never flipped active (for
+      // example a user who finished before this gate existed): finalize
+      // promotes it once, server-side, and hands back fresh status.
+      if (s.complete === true && s.profile_status === 'incomplete') {
+        const fin = await finalizeOnboarding(supabase)
+        if (!alive) return
+        if (fin.error || !fin.data) {
+          setState({ status: 'error', error: 'We could not check your account setup. Please try again.' })
+          return
+        }
+        s = fin.data
+      }
+      const target = onboardingRedirect(s, location.pathname)
+      if (target) {
+        setState({ status: 'redirect', error: null, to: target })
         return
       }
       setState({ status: 'authed', error: null })
@@ -109,6 +151,10 @@ export default function AuthGuard({ children }) {
         </button>
       </div>
     )
+  }
+
+  if (state.status === 'redirect') {
+    return <Navigate to={state.to} replace />
   }
 
   if (state.status === 'anon') {

@@ -4,6 +4,7 @@ import { supabase } from './supabaseClient'
 import { applySeo, applySiteJsonLd, applyWebAppJsonLd, ROUTE_SEO } from './seo'
 import MaintenanceBanner from './components/MaintenanceBanner'
 import AuthGuard from './components/AuthGuard'
+import MainTabsLayout from './components/MainTabsLayout'
 import Landing from './pages/Landing'
 import HowItWorks from './pages/HowItWorks'
 import Faq from './pages/Faq'
@@ -23,6 +24,7 @@ import ResetPassword from './pages/ResetPassword'
 const ProfileSetup = lazy(() => import('./pages/ProfileSetup'))
 const PhotoUpload = lazy(() => import('./pages/PhotoUpload'))
 const Interests = lazy(() => import('./pages/Interests'))
+const Setup = lazy(() => import('./pages/Setup'))
 const Home = lazy(() => import('./pages/Home'))
 const Section1 = lazy(() => import('./pages/Section1'))
 const Section2 = lazy(() => import('./pages/Section2'))
@@ -103,21 +105,25 @@ function App() {
         <Route path='/verify-code' element={<VerifyCode />} />
         <Route path='/forgot-password' element={<ForgotPassword />} />
         <Route path='/reset-password' element={<ResetPassword />} />
-        <Route path='/profile-setup' element={<AuthGuard><Suspense fallback={<RouteFallback />}><ProfileSetup /></Suspense></AuthGuard>} />
+        <Route path='/profile-setup' element={<AuthGuard><Suspense fallback={<RouteFallback />}><ProfileSetup mode="basics" /></Suspense></AuthGuard>} />
+        <Route path='/profile-contact' element={<AuthGuard><Suspense fallback={<RouteFallback />}><ProfileSetup mode="contact" /></Suspense></AuthGuard>} />
+        <Route path='/setup' element={<AuthGuard><Suspense fallback={<RouteFallback />}><Setup /></Suspense></AuthGuard>} />
         <Route path='/photo-upload' element={<AuthGuard><Suspense fallback={<RouteFallback />}><PhotoUpload /></Suspense></AuthGuard>} />
         <Route path='/interests' element={<AuthGuard><Suspense fallback={<RouteFallback />}><Interests /></Suspense></AuthGuard>} />
         <Route path='/home' element={<AuthGuard><Suspense fallback={<RouteFallback />}><Home /></Suspense></AuthGuard>} />
-        <Route path='/discover' element={<AuthGuard><Suspense fallback={<RouteFallback />}><Discover /></Suspense></AuthGuard>} />
-        <Route path='/messages' element={<AuthGuard><Suspense fallback={<RouteFallback />}><Messages /></Suspense></AuthGuard>} />
+        <Route element={<AuthGuard><MainTabsLayout /></AuthGuard>}>
+          <Route path='/discover' element={<Suspense fallback={<RouteFallback />}><Discover /></Suspense>} />
+          <Route path='/matches' element={<Suspense fallback={<RouteFallback />}><Matches /></Suspense>} />
+          <Route path='/messages' element={<Suspense fallback={<RouteFallback />}><Messages /></Suspense>} />
+          <Route path='/profile' element={<Suspense fallback={<RouteFallback />}><Profile /></Suspense>} />
+        </Route>
         <Route path='/celebration' element={<AuthGuard><Suspense fallback={<RouteFallback />}><MatchCelebration /></Suspense></AuthGuard>} />
         <Route path='/match/:userId' element={<AuthGuard><Suspense fallback={<RouteFallback />}><MatchDetail /></Suspense></AuthGuard>} />
         <Route path='/force-connect/:userId' element={<AuthGuard><Suspense fallback={<RouteFallback />}><ForceConnect /></Suspense></AuthGuard>} />
         <Route path='/section1' element={<AuthGuard><Suspense fallback={<RouteFallback />}><Section1 /></Suspense></AuthGuard>} />
         <Route path='/section2' element={<AuthGuard><Suspense fallback={<RouteFallback />}><Section2 /></Suspense></AuthGuard>} />
         <Route path='/payment' element={<AuthGuard><Suspense fallback={<RouteFallback />}><Payment /></Suspense></AuthGuard>} />
-        <Route path='/profile' element={<AuthGuard><Suspense fallback={<RouteFallback />}><Profile /></Suspense></AuthGuard>} />
         <Route path='/chat/:matchId' element={<AuthGuard><Suspense fallback={<RouteFallback />}><Chat /></Suspense></AuthGuard>} />
-        <Route path='/matches' element={<AuthGuard><Suspense fallback={<RouteFallback />}><Matches /></Suspense></AuthGuard>} />
         <Route path='/admin' element={<AuthGuard><Suspense fallback={<RouteFallback />}><Admin /></Suspense></AuthGuard>} />
         <Route path='/photos' element={<AuthGuard><Suspense fallback={<RouteFallback />}><Photos /></Suspense></AuthGuard>} />
         <Route path='/settings' element={<AuthGuard><Suspense fallback={<RouteFallback />}><Settings /></Suspense></AuthGuard>} />

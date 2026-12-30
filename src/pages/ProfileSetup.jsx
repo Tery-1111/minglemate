@@ -3,11 +3,19 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import './ProfileSetup.css'
 
-export default function ProfileSetup() {
+// Two steps share one screen: `basics` (name, age, gender, residence) and
+// `contact` (bio, phone, WhatsApp, socials). The onboarding order gate
+// routes to each at its own point, so the two are never asked together.
+export default function ProfileSetup({ mode = 'basics' }) {
+  const isContact = mode === 'contact'
   const navigate = useNavigate()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [campus, setCampus] = useState(null)
+  const [campusChecked, setCampusChecked] = useState(false)
+  // emailDomain is tracked next to campusChecked: the campus row is
+  // resolved from it, and both finish together. Only the setter is read.
+  const [, setEmailDomain] = useState('')
   const [form, setForm] = useState({
     full_name: '',
     age: '',
@@ -23,48 +31,127 @@ export default function ProfileSetup() {
   })
 
   useEffect(() => {
-    getSession()
-  }, [])
+    let alive = true
 
-  async function getSession() {
-    const { data: { session } } = await supabase.auth.getSession()
-    if (!session) {
-      navigate('/')
-      return
-    }
-    const email = session.user.email
-    const domain = email.split('@')[1]
+    async function load() {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!alive) return
+      if (!session) {
+        navigate('/')
+        return
+      }
 
-    // GENERAL STUDENT PLATFORM: institution is derived from the email
-    // domain — no hardcoded university. A domain that matches a
-    // registered campus scopes the user to that campus; any other
-    // domain (gmail, another institution, etc.) leaves campus_id
-    // unset and the platform treats them as an unaffiliated student.
-    if (domain) {
-      const { data: campusData } = await supabase
-        .from('campuses')
-        .select('id, name')
-        .eq('email_domain', domain)
+      // Prefill from whatever this user already saved, so returning to a
+      // step (or arriving from the onboarding overview) never wipes input.
+      // A failed read is not fatal: the form just stays blank.
+      const columns = isContact
+        ? 'bio, phone, whatsapp_number, display_phone, social_instagram, social_x, social_tiktok'
+        : 'full_name, age, gender, residence_type'
+      const { data: row } = await supabase
+        .from('users')
+        .select(columns)
+        .eq('id', session.user.id)
         .maybeSingle()
-      setCampus(campusData)
+      if (!alive) return
+      if (row) {
+        setForm(prev => {
+          const next = { ...prev }
+          for (const key of Object.keys(row)) {
+            const value = row[key]
+            if (value !== null && value !== undefined && value !== '') {
+              next[key] = String(value)
+            }
+          }
+          return next
+        })
+      }
+
+      const email = session.user.email || ''
+      const domain = email.split('@')[1] || ''
+      setEmailDomain(domain)
+
+      // GENERAL STUDENT PLATFORM: institution is derived from the email
+      // domain — no hardcoded university. A domain that matches a
+      // registered campus scopes the user to that campus; any other
+      // domain (gmail, another institution, etc.) leaves campus_id
+      // unset and the platform treats them as an unaffiliated student.
+      if (domain) {
+        const { data: campusData } = await supabase
+          .from('campuses')
+          .select('id, name')
+          .eq('email_domain', domain)
+          .maybeSingle()
+        if (!alive) return
+        setCampus(campusData)
+      }
+      setCampusChecked(true)
     }
-  }
+
+    load()
+    return () => { alive = false }
+  }, [isContact, navigate])
 
   function handleChange(e) {
     setForm({ ...form, [e.target.name]: e.target.value })
   }
 
-  async function handleSubmit() {
-    if (!form.full_name || !form.age || !form.gender || !form.residence_type || !form.bio) {
+  async function handleSubmitBasics() {
+    if (!form.full_name.trim() || !form.age || !form.gender || !form.residence_type) {
       setError('Please fill in all required fields.')
-      return
-    }
-    if (form.bio.length < 50) {
-      setError('Bio must be at least 50 characters.')
       return
     }
     if (parseInt(form.age) < 18) {
       setError('You must be at least 18 years old.')
+      return
+    }
+    if (!campus) {
+      setError('Your email domain is not supported yet, so you cannot be placed on a campus.')
+      return
+    }
+
+    setLoading(true)
+    setError('')
+
+    const { data: { session } } = await supabase.auth.getSession()
+    if (!session) {
+      setLoading(false)
+      return
+    }
+
+    // update, not upsert: the row exists from the signup trigger, and an
+    // upsert's `on conflict (id) do update` reads the payload's email column,
+    // which the grants withhold (measured 42501). One row, matched by id.
+    const { error: upsertError } = await supabase
+      .from('users')
+      .update({
+        full_name: form.full_name.trim(),
+        age: parseInt(form.age),
+        gender: form.gender,
+        campus_id: campus.id,
+        residence_type: form.residence_type,
+        // section2_free_expires_at is deliberately NOT sent by the client:
+        // the 14-day trial is granted server-side by handle_new_user() when
+        // the profile row is created, and clamp_user_protected_columns
+        // discards any client write to it or to section2_unlocked.
+      })
+      .eq('id', session.user.id)
+
+    if (upsertError) {
+      setError(upsertError.message)
+      setLoading(false)
+      return
+    }
+
+    navigate('/interests')
+  }
+
+  async function handleSubmitContact() {
+    if (!form.bio.trim()) {
+      setError('Please fill in all required fields.')
+      return
+    }
+    if (form.bio.trim().length < 50) {
+      setError('Bio must be at least 50 characters.')
       return
     }
     if (!form.phone || !form.whatsapp_number) {
@@ -76,6 +163,10 @@ export default function ProfileSetup() {
     setError('')
 
     const { data: { session } } = await supabase.auth.getSession()
+    if (!session) {
+      setLoading(false)
+      return
+    }
 
     // update, not upsert: the row exists from the signup trigger, and an
     // upsert's `on conflict (id) do update` reads the payload's email column,
@@ -83,12 +174,7 @@ export default function ProfileSetup() {
     const { error: upsertError } = await supabase
       .from('users')
       .update({
-        full_name: form.full_name,
-        age: parseInt(form.age),
-        gender: form.gender,
-        campus_id: campus?.id,
-        residence_type: form.residence_type,
-        bio: form.bio,
+        bio: form.bio.trim(),
         phone: form.phone,
         whatsapp_number: form.whatsapp_number,
         display_phone: form.display_phone || form.phone,
@@ -114,8 +200,10 @@ export default function ProfileSetup() {
   return (
     <div className="profile-container">
       <div className="profile-card">
-        <h2 className="profile-title">Your Profile</h2>
-        <p className="profile-subtitle">Tell us about yourself</p>
+        <h2 className="profile-title">{isContact ? 'Bio and Contact' : 'Your Basics'}</h2>
+        <p className="profile-subtitle">
+          {isContact ? 'How your matches will know and reach you' : 'Tell us about yourself'}
+        </p>
 
         {campus && (
           <div className="campus-badge">
@@ -123,132 +211,147 @@ export default function ProfileSetup() {
           </div>
         )}
 
-        <input
-          className="profile-input"
-          type="text"
-          name="full_name"
-          placeholder="Full name"
-          value={form.full_name}
-          onChange={handleChange}
-        />
+        {!isContact && (
+          <>
+            <input
+              className="profile-input"
+              type="text"
+              name="full_name"
+              placeholder="Full name"
+              value={form.full_name}
+              onChange={handleChange}
+            />
 
-        <input
-          className="profile-input"
-          type="number"
-          name="age"
-          placeholder="Age"
-          min="18"
-          max="35"
-          value={form.age}
-          onChange={handleChange}
-        />
+            <input
+              className="profile-input"
+              type="number"
+              name="age"
+              placeholder="Age"
+              min="18"
+              max="35"
+              value={form.age}
+              onChange={handleChange}
+            />
 
-        <div className="gender-toggle">
-          <button
-            className={`gender-btn ${form.gender === 'male' ? 'active' : ''}`}
-            onClick={() => setForm({ ...form, gender: 'male' })}
-          >
-            Male
-          </button>
-          <button
-            className={`gender-btn ${form.gender === 'female' ? 'active' : ''}`}
-            onClick={() => setForm({ ...form, gender: 'female' })}
-          >
-            Female
-          </button>
-        </div>
+            <div className="gender-toggle">
+              <button
+                className={`gender-btn ${form.gender === 'male' ? 'active' : ''}`}
+                onClick={() => setForm({ ...form, gender: 'male' })}
+              >
+                Male
+              </button>
+              <button
+                className={`gender-btn ${form.gender === 'female' ? 'active' : ''}`}
+                onClick={() => setForm({ ...form, gender: 'female' })}
+              >
+                Female
+              </button>
+            </div>
 
-        <select
-          className="profile-input"
-          name="residence_type"
-          value={form.residence_type}
-          onChange={handleChange}
-        >
-          <option value="">Where do you live?</option>
-          <option value="campus_hostel">Campus Hostel</option>
-          <option value="off_campus_bedsitter">Off-campus Bedsitter</option>
-          <option value="with_family">With Family</option>
-          <option value="shared_room">Shared Room</option>
-          <option value="other">Other</option>
-        </select>
+            <select
+              className="profile-input"
+              name="residence_type"
+              value={form.residence_type}
+              onChange={handleChange}
+            >
+              <option value="">Where do you live?</option>
+              <option value="campus_hostel">Campus Hostel</option>
+              <option value="off_campus_bedsitter">Off-campus Bedsitter</option>
+              <option value="with_family">With Family</option>
+              <option value="shared_room">Shared Room</option>
+              <option value="other">Other</option>
+            </select>
 
-        <textarea
-          className="profile-input profile-textarea"
-          name="bio"
-          placeholder="Write a short bio (minimum 50 characters)..."
-          value={form.bio}
-          onChange={handleChange}
-        />
-        <p className="bio-counter">{form.bio.length} / 50 minimum</p>
+            {campusChecked && !campus && (
+              <p className="profile-error">
+                Your email domain is not supported yet, so you cannot be placed on a campus.
+                Please contact support.
+              </p>
+            )}
+          </>
+        )}
 
-        <p className="contact-section-label">📞 Contact Details</p>
-        <p className="contact-section-sub">
-          Your phone number, WhatsApp number and social handles are not public. They are only
-          revealed to your matches through the Connect feature according to your sharing choices.
-        </p>
+        {isContact && (
+          <>
+            <textarea
+              className="profile-input profile-textarea"
+              name="bio"
+              placeholder="Write a short bio (minimum 50 characters)..."
+              value={form.bio}
+              onChange={handleChange}
+            />
+            <p className="bio-counter">{form.bio.length} / 50 minimum</p>
 
-        <input
-          className="profile-input"
-          type="tel"
-          name="phone"
-          placeholder="Phone number e.g. 0712345678"
-          value={form.phone}
-          onChange={handleChange}
-        />
+            <p className="contact-section-label">📞 Contact Details</p>
+            <p className="contact-section-sub">
+              Your phone number, WhatsApp number and social handles are not public. They are only
+              revealed to your matches through the Connect feature according to your sharing choices.
+            </p>
 
-        <input
-          className="profile-input"
-          type="tel"
-          name="whatsapp_number"
-          placeholder="WhatsApp number e.g. 0712345678"
-          value={form.whatsapp_number}
-          onChange={handleChange}
-        />
+            <input
+              className="profile-input"
+              type="tel"
+              name="phone"
+              placeholder="Phone number e.g. 0712345678"
+              value={form.phone}
+              onChange={handleChange}
+            />
 
-        <p className="contact-section-label">🔗 Social handles (optional)</p>
+            <input
+              className="profile-input"
+              type="tel"
+              name="whatsapp_number"
+              placeholder="WhatsApp number e.g. 0712345678"
+              value={form.whatsapp_number}
+              onChange={handleChange}
+            />
 
-        <input
-          className="profile-input"
-          type="text"
-          name="social_instagram"
-          placeholder="Instagram username (optional)"
-          value={form.social_instagram}
-          onChange={handleChange}
-        />
+            <p className="contact-section-label">🔗 Social handles (optional)</p>
 
-        <input
-          className="profile-input"
-          type="text"
-          name="social_x"
-          placeholder="X / Twitter username (optional)"
-          value={form.social_x}
-          onChange={handleChange}
-        />
+            <input
+              className="profile-input"
+              type="text"
+              name="social_instagram"
+              placeholder="Instagram username (optional)"
+              value={form.social_instagram}
+              onChange={handleChange}
+            />
 
-        <input
-          className="profile-input"
-          type="text"
-          name="social_tiktok"
-          placeholder="TikTok username (optional)"
-          value={form.social_tiktok}
-          onChange={handleChange}
-        />
+            <input
+              className="profile-input"
+              type="text"
+              name="social_x"
+              placeholder="X / Twitter username (optional)"
+              value={form.social_x}
+              onChange={handleChange}
+            />
 
-        <input
-          className="profile-input"
-          type="email"
-          name="display_phone"
-          placeholder="Email to share with match (optional)"
-          value={form.display_phone}
-          onChange={handleChange}
-        />
+            <input
+              className="profile-input"
+              type="text"
+              name="social_tiktok"
+              placeholder="TikTok username (optional)"
+              value={form.social_tiktok}
+              onChange={handleChange}
+            />
+
+            <input
+              className="profile-input"
+              type="email"
+              name="display_phone"
+              placeholder="Email to share with match (optional)"
+              value={form.display_phone}
+              onChange={handleChange}
+            />
+          </>
+        )}
 
         {error && <p className="profile-error">{error}</p>}
 
         <button
           className="profile-btn"
-          onClick={handleSubmit}
-          disabled={loading}
+          onClick={isContact ? handleSubmitContact : handleSubmitBasics}
+          disabled={loading || (!isContact && campusChecked && !campus)}
         >
           {loading ? 'Saving...' : 'Continue'}
         </button>

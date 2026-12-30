@@ -19,11 +19,15 @@ import {
   amountMatches,
   buildTransactionStatusQuery,
   classifyCacheError,
+  classifyPayment,
   decideStkAction,
-  expiryBlocksUnlock,
+  entitlementOutcomePatch,
+  expiryWindowClosed,
+  isValidReceipt,
   parseCallbackBody,
   readTransactionStatusAck,
   screenTicket,
+  settlementPatch,
   statusResultPatch,
   unlockTarget,
   verificationFromStatusResult
@@ -277,35 +281,47 @@ function stk(overrides = {}) {
 
 // ------------------- the window: a database verdict, not a local calculation
 // The RULE lives in SQL (public.payment_intent_expiry_state); what is pinned
-// here is the ORDERING — which verdicts close the unlock path — and the fact
-// that no second copy of the rule exists in the edge function.
+// here is the ORDERING and the fact that no second copy of the rule exists in
+// the edge function.
+//
+// WP2 D1 CHANGED THE MEANING OF THIS BLOCK. These checks used to assert that a
+// callback after the window was "recorded, never unlocked" (defect 3, as the
+// owner ruling of the day had it). The approved ruling is now the opposite: a
+// genuine, authenticated, amount-verified success that arrives late is
+// HONOURED, because local expiry is not evidence that the provider did not
+// collect. The assertions below therefore assert settlement-with-a-late-label,
+// and the non-genuine late case is still recorded rather than settled.
 {
   const decided = (state, overrides = {}) =>
     decideStkAction(intent(overrides), stk(), KEY, NOW, state)
 
   const lateGenuine = decided('expired')
-  check('a genuine callback after the window is recorded, not unlocked (defect 3)',
-    lateGenuine.type === 'late_callback' && lateGenuine.genuine === true &&
-    lateGenuine.patch.status === 'expired' && typeof lateGenuine.patch.late_callback_at === 'string',
+  check('a genuine callback after the window is SETTLED and labelled late (D1)',
+    lateGenuine.type === 'process' && lateGenuine.late === true &&
+    lateGenuine.afterFailure === false,
     JSON.stringify(lateGenuine))
 
   const lateWrongAmount = decideStkAction(intent(), stk({ amount: 1 }), KEY, NOW, 'expired')
-  check('a post-expiry callback with the wrong amount is not treated as genuine',
-    lateWrongAmount.type === 'late_callback' && lateWrongAmount.genuine === false &&
-    lateWrongAmount.patch.late_callback_at === undefined, JSON.stringify(lateWrongAmount))
+  check('a post-expiry callback with the wrong amount is still not settled',
+    lateWrongAmount.type === 'record_expired_callback' &&
+    lateWrongAmount.patch.status === 'expired' &&
+    /unmatching amount/.test(lateWrongAmount.patch.status_reason),
+    JSON.stringify(lateWrongAmount))
 
   const alreadyExpired = decideStkAction(intent({ status: 'expired' }), stk(), KEY, NOW, 'live')
-  check('a row already swept to expired never unlocks, whatever the verdict says',
-    alreadyExpired.type === 'late_callback', JSON.stringify(alreadyExpired))
+  check('a row already swept to expired is settled when a genuine payment arrives',
+    alreadyExpired.type === 'process' && alreadyExpired.late === true,
+    JSON.stringify(alreadyExpired))
 
-  check('only the expired verdict closes the unlock path',
-    expiryBlocksUnlock('expired') === true &&
-    ['live', 'no_window', 'no_intent', 'unavailable'].every((s) => expiryBlocksUnlock(s) === false),
+  check('only the expired verdict means "the window closed"',
+    expiryWindowClosed('expired') === true &&
+    ['live', 'no_window', 'no_intent', 'unavailable'].every((s) => expiryWindowClosed(s) === false),
     ['expired', 'live', 'no_window', 'no_intent', 'unavailable']
-      .map((s) => `${s}=${expiryBlocksUnlock(s)}`).join(' '))
+      .map((s) => `${s}=${expiryWindowClosed(s)}`).join(' '))
 
   const inWindow = decided('live')
-  check('a callback inside the window proceeds', inWindow.type === 'process', JSON.stringify(inWindow))
+  check('a callback inside the window proceeds, and is not labelled late',
+    inWindow.type === 'process' && inWindow.late === false, JSON.stringify(inWindow))
 
   check('no window on the row is recorded as unenforced, not silently trusted',
     decided('no_window').type === 'process', JSON.stringify(decided('no_window')))
@@ -377,8 +393,90 @@ function stk(overrides = {}) {
     amountMatches(200, '200') === true, '')
 
   const dead = decideStkAction(intent({ status: 'failed' }), stk(), KEY, NOW, 'live')
-  check('a failed intent never unlocks on a later success callback',
-    dead.type === 'noop', JSON.stringify(dead))
+  check('a success callback after a recorded failure is honoured, and flagged as such (5.6)',
+    dead.type === 'process' && dead.afterFailure === true && dead.late === false,
+    JSON.stringify(dead))
+
+  // The old assertion here was the opposite ("a failed intent never unlocks on
+  // a later success callback"). WP2 5.6 replaced it: the provider telling us
+  // the money moved outranks an earlier failure record, which is why the
+  // success is re-verified (ticket + amount) rather than discarded.
+  const failedWrongAmount = decideStkAction(intent({ status: 'failed' }), stk({ amount: 1 }), KEY, NOW, 'live')
+  check('but it must still pass the amount check to settle',
+    failedWrongAmount.type === 'amount_mismatch', JSON.stringify(failedWrongAmount))
+}
+
+// --------------------------------- classified payments and settlement patches
+// D3 turns on telling ONE payment delivered twice from TWO payments, so the
+// classifier is pinned here rather than trusted to the caller.
+{
+  const R1 = 'QK12ABC34'
+  const R2 = 'QK99XYZ77'
+
+  check('an unsettled intent sees a new payment',
+    classifyPayment(intent({ status: 'pending' }), R1) === 'new' &&
+    classifyPayment(intent({ status: 'submitted' }), R1) === 'new' &&
+    classifyPayment(intent({ status: 'expired' }), R1) === 'new', '')
+
+  check('the same receipt delivered again is a repeat, not a second payment',
+    classifyPayment(intent({ status: 'succeeded', mpesa_transaction_id: R1 }), R1) === 'repeat',
+    '')
+
+  check('a different receipt against a settled intent is an additional payment',
+    classifyPayment(intent({ status: 'succeeded', mpesa_transaction_id: R1 }), R2) === 'additional',
+    '')
+
+  // WP2-04: a missing or malformed receipt is never a payment at all, so it can
+  // never be recorded as an additional one.
+  check('a missing or malformed receipt is incomplete, never additional',
+    classifyPayment(intent({ status: 'succeeded', mpesa_transaction_id: R1 }), null) === 'incomplete' &&
+    classifyPayment(intent({ status: 'succeeded', mpesa_transaction_id: R1 }), undefined) === 'incomplete' &&
+    classifyPayment(intent({ status: 'succeeded', mpesa_transaction_id: R1 }), '') === 'incomplete' &&
+    classifyPayment(intent({ status: 'succeeded', mpesa_transaction_id: R1 }), '   ') === 'incomplete' &&
+    classifyPayment(intent({ status: 'succeeded', mpesa_transaction_id: R1 }), 'null') === 'incomplete' &&
+    classifyPayment(intent({ status: 'succeeded', mpesa_transaction_id: R1 }), 'undefined') === 'incomplete' &&
+    classifyPayment(intent({ status: 'succeeded', mpesa_transaction_id: R1 }), 'none') === 'incomplete' &&
+    classifyPayment(intent({ status: 'succeeded', mpesa_transaction_id: R1 }), 'QK1') === 'incomplete' &&
+    classifyPayment(intent({ status: 'succeeded', mpesa_transaction_id: R1 }), 12345678) === 'incomplete',
+    '')
+
+  check('only a plausible receipt shape is accepted at all',
+    isValidReceipt(R1) && isValidReceipt(' qk12abc34 ') &&
+    !isValidReceipt('QK12 ABC34') && !isValidReceipt('QK12-ABC-34') &&
+    !isValidReceipt('x'.repeat(33)), '')
+
+  const consume = settlementPatch(R1, NOW, { late: true, afterFailure: false, entitlementExistedBefore: true })
+  check('the consuming patch records the payment, the receipt and the before-state it was decided on',
+    consume.status === 'succeeded' && consume.mpesa_transaction_id === R1 &&
+    consume.entitlement_existed_before === true &&
+    consume.late_callback_at === NOW.toISOString() &&
+    /late genuine payment/.test(consume.status_reason),
+    JSON.stringify(consume))
+
+  const afterFailure = settlementPatch(R1, NOW, { late: false, afterFailure: true, entitlementExistedBefore: false })
+  check('a success after a failure says so, and is not labelled late',
+    afterFailure.late_callback_at === undefined &&
+    /after an earlier recorded failure/.test(afterFailure.status_reason),
+    JSON.stringify(afterFailure))
+
+  const created = entitlementOutcomePatch('created', { state: 'applied', detail: 'match 1' }, NOW)
+  check('a payment that created the entitlement is recorded as such and not queued for review',
+    created.entitlement_state === 'created' && created.unlock_state === 'applied' &&
+    created.refund_review_required === undefined,
+    JSON.stringify(created))
+
+  const owed = entitlementOutcomePatch('created_by_other', { state: 'applied', detail: 'connect_unlock 1' }, NOW)
+  check('a payment that collected without creating the entitlement is flagged for manual review only',
+    owed.entitlement_state === 'created_by_other' && owed.refund_review_required === true &&
+    owed.refund_review_flagged_at === NOW.toISOString() &&
+    /another successful payment/.test(owed.refund_review_reason),
+    JSON.stringify(owed))
+
+  const missed = entitlementOutcomePatch('created', { state: 'no_effect', detail: 'pair no longer matched' }, NOW)
+  check('an entitlement that did not apply claims no attribution',
+    missed.entitlement_state === undefined && missed.unlock_state === 'no_effect' &&
+    /no longer matched/.test(missed.unlock_error),
+    JSON.stringify(missed))
 }
 
 // ------------------------------------- the "someone else won" vs infra error

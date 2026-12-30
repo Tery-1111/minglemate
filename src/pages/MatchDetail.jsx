@@ -149,12 +149,15 @@ export default function MatchDetail() {
   function connectPurpose() {
     if (tier === 'tier1') return { purpose: 'connect_tier1', price: 'KSh 70' }
     if (tier === 'tier2') return { purpose: 'connect_tier2', price: 'KSh 50' }
-    return { purpose: 'connect_qrashe', price: 'KSh 50' }
+    // A Qrashe has nothing further to buy: the KSh 80 Force Connect already
+    // includes the contact snapshot. No Connect purpose exists for it.
+    return null
   }
 
   function goConnect() {
-    const { purpose } = connectPurpose()
-    navigate(`/payment?purpose=${purpose}&recipientId=${matchId}`)
+    const target = connectPurpose()
+    if (!target) return
+    navigate(`/payment?purpose=${target.purpose}&recipientId=${matchId}`)
   }
 
   async function handleUnmatch() {
@@ -209,7 +212,7 @@ export default function MatchDetail() {
     )
   }
 
-  const { price } = connectPurpose()
+  const connectTarget = connectPurpose()
   const firstName = profile.full_name.split(' ')[0]
 
   return (
@@ -254,10 +257,10 @@ export default function MatchDetail() {
         />
         <div className="md-side">
 
-          {!unlock && (
+          {!unlock && connectTarget && (
             <div className="md-cta-block rise-in" style={{ animationDelay: '180ms' }}>
               <button className="btn-ghost md-btn md-btn-connect" onClick={goConnect}>
-                Connect with {firstName} · {price}
+                Connect with {firstName} · {connectTarget.price}
               </button>
               <p className="md-connect-note">
                 Connect unlocks their contact details according to their sharing choices.
@@ -297,12 +300,14 @@ export default function MatchDetail() {
               <button className="btn-ghost md-btn" onClick={() => navigate(`/chat/${matchId}`)}>
                 Open Conversation
               </button>
-              <p className="md-connect-note">The conversation is read-only now that you're connected.</p>
+              {tier !== 'qrashe' && (
+                <p className="md-connect-note">The conversation is read-only now that you're connected.</p>
+              )}
             </div>
           )}
 
           <div className="md-actions">
-            {!unlock && convStatusKnown && convStatus !== 'locked' && convStatus !== 'unmatched' && (
+            {!unlock && tier !== 'qrashe' && convStatusKnown && convStatus !== 'locked' && convStatus !== 'unmatched' && (
               <button className="md-action md-action-warn" onClick={handleUnmatch} disabled={!!busyAction} aria-busy={busyAction === 'unmatch'}>
                 {busyAction === 'unmatch' ? 'Unmatching…' : 'Unmatch'}
               </button>

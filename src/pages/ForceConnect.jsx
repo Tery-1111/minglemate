@@ -103,6 +103,10 @@ export default function ForceConnect() {
             <strong>An instant Qrashe match with {firstName}</strong>
           </div>
           <div className="fc-receipt-row">
+            <span>Includes</span>
+            <strong>{firstName}'s contact details, as they chose to share them</strong>
+          </div>
+          <div className="fc-receipt-row">
             <span>Then</span>
             <strong>A conversation opens for both of you</strong>
           </div>

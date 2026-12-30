@@ -3,6 +3,9 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import './Chat.css'
 
+// Typed chat is disabled by product decision. Guided bot questions only.
+const TYPED_CHAT_ENABLED = false
+
 const section2Questions = [
   "If we were matched by the algorithm, what would you hope to learn about me before meeting in person?",
   "What do you feel are your strongest traits that a partner should know about, and what are your weaknesses they should understand?",
@@ -89,6 +92,7 @@ export default function Chat() {
   // Conversation lifecycle: active → locked (paid connect) → archived
   // (7 days after lock; messages hidden by RLS but rows remain).
   const [conversationStatus, setConversationStatus] = useState('active')
+  const [isQrashe, setIsQrashe] = useState(false)
   const [conversationArchived, setConversationArchived] = useState(false)
   const messagesEndRef = useRef(null)
   const currentUserRef = useRef(null)
@@ -156,12 +160,13 @@ export default function Chat() {
     const [pa, pb] = [session.user.id, matchId].sort()
     const { data: convo } = await supabase
       .from('conversations')
-      .select('status, locked_at')
+      .select('status, locked_at, match_tier')
       .eq('user_a_id', pa)
       .eq('user_b_id', pb)
       .maybeSingle()
     const status = convo?.status || 'active'
     setConversationStatus(status)
+    setIsQrashe(convo?.match_tier === 'qrashe')
     setUnmatched(status === 'unmatched')
     setConversationArchived(
       status === 'locked' && convo?.locked_at &&
@@ -635,7 +640,7 @@ export default function Chat() {
           Conversation locked after Connect — continue using the revealed contact details.
         </div>
       )}
-      {!unlockInfo && conversationStatus === 'active' && matchUser && (
+      {!unlockInfo && !isQrashe && conversationStatus === 'active' && matchUser && (
         <button
           className="chat-connect-cta"
           onClick={() => navigate(`/match/${matchId}`)}
@@ -683,7 +688,7 @@ export default function Chat() {
               : 'This match has ended.'}
           </span>
         </div>
-      ) : (
+      ) : TYPED_CHAT_ENABLED ? (
       <div className="chat-input-area">
         {sendError && (
           <div className="chat-error" role="alert">{sendError}</div>
@@ -704,7 +709,7 @@ export default function Chat() {
           {sending ? '...' : '➤'}
         </button>
       </div>
-      )}
+      ) : null}
     </div>
   )
 }

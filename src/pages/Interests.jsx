@@ -51,9 +51,8 @@ export default function Interests() {
   }
 
   async function handleSubmit() {
-    // Onboarding still requires at least 3; editing never forces a
-    // minimum (deselecting everything is allowed there).
-    if (!isEdit && selected.length < 3) {
+    // At least 3 interests are required, in onboarding and when editing.
+    if (selected.length < 3) {
       setError('Please select at least 3 interests.')
       return
     }
@@ -97,7 +96,7 @@ export default function Interests() {
         </h2>
         <p className="interests-subtitle">
           {isEdit
-            ? 'Update your interests — these help us find your matches'
+            ? 'Keep at least 3 — these help us find your matches'
             : 'Select at least 3 — these help us find your matches'}
         </p>
 
@@ -117,7 +116,7 @@ export default function Interests() {
 
             <p className="tag-counter">
               {selected.length} selected
-              {!isEdit && selected.length < 3 ? ` (${3 - selected.length} more needed)` : ' ✓'}
+              {selected.length < 3 ? ` (${3 - selected.length} more needed)` : ' ✓'}
             </p>
 
             {error && <p className="interests-error">{error}</p>}
@@ -125,7 +124,7 @@ export default function Interests() {
             <button
               className="interests-btn"
               onClick={handleSubmit}
-              disabled={(!isEdit && selected.length < 3) || loading}
+              disabled={selected.length < 3 || loading}
             >
               {loading ? 'Saving...' : isEdit ? 'Save interests' : 'Continue'}
             </button>

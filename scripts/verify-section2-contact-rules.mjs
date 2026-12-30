@@ -411,7 +411,7 @@ const initiate = code('supabase/functions/initiate-payment/index.ts')
 check('initiate-payment rejects purpose=section2 with HTTP 400 and a clear message',
   /purpose === 'section2'/.test(initiate) &&
   /Section 2 is free — there is nothing to pay for\. Contact details are unlocked with Connect\./.test(initiate) &&
-  /status: 400/.test(initiate),
+  /(status: 400|json\(req, 400,)/.test(initiate),
   '')
 
 check('initiate-payment no longer prices or describes a Section 2 purchase',
