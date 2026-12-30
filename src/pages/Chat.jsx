@@ -86,7 +86,6 @@ export default function Chat() {
   const [contactsRevealed, setContactsRevealed] = useState(false)
   const [matchContact, setMatchContact] = useState(null)
   const [sendingBot, setSendingBot] = useState(false)
-  const [isBlocked, setIsBlocked] = useState(false)
   const [blockedByMe, setBlockedByMe] = useState(false)
   const [blockedByThem, setBlockedByThem] = useState(false)
   // Conversation lifecycle: active → locked (paid connect) → archived

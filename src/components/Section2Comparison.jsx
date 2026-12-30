@@ -32,10 +32,7 @@ export default function Section2Comparison({ partnerId, myId, partnerName }) {
   const active = Boolean(partnerId && myId && partnerId !== myId)
 
   useEffect(() => {
-    if (!active) {
-      setLoading(false)
-      return
-    }
+    if (!active) return
 
     let cancelled = false
 

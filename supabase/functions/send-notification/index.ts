@@ -4,6 +4,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 // M7: restrict browser callers to our own origins.
 const ALLOWED_ORIGINS = [
   'https://minglemate.vercel.app',
+  'https://minglemate-ax7f.vercel.app',
   'http://localhost:5173',
   'http://localhost:3000'
 ]
@@ -65,11 +66,29 @@ serve(async (req) => {
       })
     }
 
+    // Recipients must be people the caller is actually paired with.
+    // Without this, any signed-in user could push to any ten accounts.
+    const allowed: string[] = []
+    for (const recipientId of recipientIds) {
+      if (typeof recipientId !== 'string' || recipientId === userData.user.id) continue
+      const { data: paired, error: pairError } = await admin.rpc('users_are_paired', {
+        a: userData.user.id,
+        b: recipientId,
+      })
+      if (pairError) throw pairError
+      if (paired === true) allowed.push(recipientId)
+    }
+    if (allowed.length === 0) {
+      return new Response(JSON.stringify({ error: 'No paired recipients' }), {
+        headers: { ...corsFor(req), 'Content-Type': 'application/json' }, status: 403
+      })
+    }
+
     // Resolve player IDs from the DB — never from the request.
     const { data: users, error: lookupError } = await admin
       .from('users')
       .select('id, onesignal_player_id')
-      .in('id', recipientIds)
+      .in('id', allowed)
     if (lookupError) throw lookupError
 
     const playerIds = (users || [])

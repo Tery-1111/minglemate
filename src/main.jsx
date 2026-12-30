@@ -9,7 +9,7 @@ import { initAnalytics } from './lib/analytics'
 initSentry()
 initAnalytics()
 // Shown instead of a blank white screen if the app crashes.
-function CrashScreen() {
+export function CrashScreen() {
   return (
     <div
       style={{

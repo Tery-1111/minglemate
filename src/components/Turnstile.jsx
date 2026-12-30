@@ -18,7 +18,10 @@ export default function Turnstile({ onToken }) {
   const widgetIdRef = useRef(null)
   // Keep the latest callback without re-rendering the widget.
   const onTokenRef = useRef(onToken)
-  onTokenRef.current = onToken
+
+  useEffect(() => {
+    onTokenRef.current = onToken
+  }, [onToken])
 
   useEffect(() => {
     if (!siteKey) {

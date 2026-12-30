@@ -6,6 +6,7 @@ import { classifyStkResponse, describeOutcome, type StkResponse } from './stk.ts
 // (M-Pesa callback) is unaffected by CORS — it's not a browser.
 const ALLOWED_ORIGINS = [
   'https://minglemate.vercel.app',
+  'https://minglemate-ax7f.vercel.app',
   'http://localhost:5173',
   'http://localhost:3000'
 ]

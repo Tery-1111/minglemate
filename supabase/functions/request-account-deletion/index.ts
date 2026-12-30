@@ -30,22 +30,33 @@ import { cleanupUserStorage, type StorageClient } from './storage-cleanup.ts'
 // caller from the token's own signed `sub` claim and requires a db_finalized
 // request row for that exact subject before reporting success.
 
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+const ALLOWED_ORIGINS = [
+  'https://minglemate.vercel.app',
+  'https://minglemate-ax7f.vercel.app',
+  'http://localhost:5173',
+  'http://localhost:3000',
+]
+
+function corsFor(req: Request) {
+  const origin = req.headers.get('Origin') || ''
+  return {
+    'Access-Control-Allow-Origin': ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    Vary: 'Origin',
+  }
 }
 
-function json(body: unknown, status: number): Response {
+function json(req: Request, body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...CORS, 'Content-Type': 'application/json' },
+    headers: { ...corsFor(req), 'Content-Type': 'application/json' },
   })
 }
 
 // Safe to show a user; never contains SQL, stack traces or secrets.
-function fail(status: number, code: string): Response {
-  return json({ success: false, pending: true, error: code }, status)
+function fail(req: Request, status: number, code: string): Response {
+  return json(req, { success: false, pending: true, error: code }, status)
 }
 
 function serviceClient() {
@@ -66,13 +77,13 @@ function userClient(token: string) {
 }
 
 async function handle(req: Request): Promise<Response> {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
-  if (req.method !== 'POST') return json({ error: 'method not allowed' }, 405)
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsFor(req) })
+  if (req.method !== 'POST') return json(req, { error: 'method not allowed' }, 405)
 
   // ---- 1. identity from the verified token only ----
   const authHeader = req.headers.get('Authorization') ?? ''
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
-  if (!token) return json({ success: false, pending: true, error: 'unauthenticated' }, 401)
+  if (!token) return json(req, { success: false, pending: true, error: 'unauthenticated' }, 401)
 
   let admin
   let userId: string
@@ -80,7 +91,7 @@ async function handle(req: Request): Promise<Response> {
     admin = serviceClient()
   } catch (err) {
     console.error('config', (err as Error).message)
-    return fail(500, 'server_misconfigured')
+    return fail(req, 500, 'server_misconfigured')
   }
 
   const { data: userData, error: userError } = await admin.auth.getUser(token)
@@ -94,10 +105,10 @@ async function handle(req: Request): Promise<Response> {
     // identified from the token's own `sub` claim, and only then may we finish.
     // Nothing here can delete a different account: the sub is signed by Supabase
     // and the request row proves this exact user already asked to be deleted.
-    const recovered = await recoverAfterLostResponse(admin, token)
+    const recovered = await recoverAfterLostResponse(req, admin, token)
     if (recovered) return recovered
 
-    return json({ success: false, pending: true, error: 'unauthenticated' }, 401)
+    return json(req, { success: false, pending: true, error: 'unauthenticated' }, 401)
   }
 
   userId = userData.user.id
@@ -110,13 +121,13 @@ async function handle(req: Request): Promise<Response> {
       console.error('request rpc failed', { user: userId, error: error.message })
       // 401-ish means the session lapsed; tell the user to sign in again.
       if (/jwt|unauthor|not authenticated|28000/i.test(error.message)) {
-        return json({ success: false, pending: true, error: 'session_expired' }, 401)
+        return json(req, { success: false, pending: true, error: 'session_expired' }, 401)
       }
-      return fail(500, 'request_failed')
+      return fail(req, 500, 'request_failed')
     }
   } catch (err) {
     console.error('request rpc threw', { user: userId, error: (err as Error).message })
-    return fail(500, 'request_failed')
+    return fail(req, 500, 'request_failed')
   }
 
   // ---- 3. storage cleanup (before any DB finalisation) ----
@@ -131,7 +142,7 @@ async function handle(req: Request): Promise<Response> {
     const message = (err as Error).message
     console.error('storage cleanup failed', { user: userId, error: message })
     await recordFailure(admin, userId, `storage: ${message}`)
-    return fail(502, 'storage_cleanup_failed')
+    return fail(req, 502, 'storage_cleanup_failed')
   }
 
   // ---- 4. database finalisation ----
@@ -142,12 +153,12 @@ async function handle(req: Request): Promise<Response> {
     if (error || data !== true) {
       console.error('finalize failed', { user: userId, error: error?.message ?? 'returned false' })
       await recordFailure(admin, userId, `finalize: ${error?.message ?? 'false'}`)
-      return fail(500, 'finalize_failed')
+      return fail(req, 500, 'finalize_failed')
     }
   } catch (err) {
     console.error('finalize threw', { user: userId, error: (err as Error).message })
     await recordFailure(admin, userId, `finalize: ${(err as Error).message}`)
-    return fail(500, 'finalize_failed')
+    return fail(req, 500, 'finalize_failed')
   }
 
   // ---- 5. delete the auth user LAST ----
@@ -162,12 +173,12 @@ async function handle(req: Request): Promise<Response> {
       // db_finalized is preserved and the session is still alive, so the user
       // can genuinely retry this same request.
       await recordFailure(admin, userId, `auth_delete: ${error.message}`)
-      return fail(500, 'auth_delete_failed')
+      return fail(req, 500, 'auth_delete_failed')
     }
   } catch (err) {
     console.error('auth delete threw', { user: userId, error: (err as Error).message })
     await recordFailure(admin, userId, `auth_delete: ${(err as Error).message}`)
-    return fail(500, 'auth_delete_failed')
+    return fail(req, 500, 'auth_delete_failed')
   }
 
   // Best-effort: the user is gone, so this only tidies any other device's
@@ -179,7 +190,7 @@ async function handle(req: Request): Promise<Response> {
     // ignore
   }
 
-  return json({ success: true, pending: false }, 200)
+  return json(req, { success: true, pending: false }, 200)
 }
 
 /**
@@ -196,7 +207,7 @@ async function handle(req: Request): Promise<Response> {
  * therefore truthful, not optimistic. If either check fails, this is just an
  * ordinary unauthenticated request and we return null.
  */
-async function recoverAfterLostResponse(admin: any, token: string): Promise<Response | null> {
+async function recoverAfterLostResponse(req: Request, admin: any, token: string): Promise<Response | null> {
   const sub = decodeJwtSubject(token)
   if (!sub) return null
 
@@ -212,7 +223,7 @@ async function recoverAfterLostResponse(admin: any, token: string): Promise<Resp
     // Not yet finalized: there is real work left, but the user has no session,
     // so they must sign in again. Do not pretend deletion is complete.
     if (data.status !== 'db_finalized') {
-      return json({ success: false, pending: true, error: 'session_expired' }, 401)
+      return json(req, { success: false, pending: true, error: 'session_expired' }, 401)
     }
 
     // Already finalized. Attempt the auth delete; if the user is already gone,
@@ -221,10 +232,10 @@ async function recoverAfterLostResponse(admin: any, token: string): Promise<Resp
     if (deleteError && !/not\s*found|does not exist|404/i.test(deleteError.message)) {
       console.error('recovery auth delete failed', { user: sub, error: deleteError.message })
       await recordFailure(admin, sub, `auth_delete(recovery): ${deleteError.message}`)
-      return fail(500, 'auth_delete_failed')
+      return fail(req, 500, 'auth_delete_failed')
     }
 
-    return json({ success: true, pending: false }, 200)
+    return json(req, { success: true, pending: false }, 200)
   } catch (err) {
     console.error('recovery threw', { user: sub, error: (err as Error).message })
     return null
@@ -268,6 +279,6 @@ serve(async (req) => {
   } catch (err) {
     console.error('unhandled', (err as Error).message)
     // Retryable, and never leaks internals.
-    return fail(500, 'unexpected_error')
+    return fail(req, 500, 'unexpected_error')
   }
 })
