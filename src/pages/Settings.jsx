@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
+import { BrandLogo } from '../components/BrandLogo'
 import './Settings.css'
 
 const APP_VERSION = '1.0.0'
@@ -264,6 +265,8 @@ export default function Settings() {
           Delete Account
         </button>
       </section>
+
+      <BrandLogo variant="mark" className="brand-logo--watermark" />
 
       {/* ---- Delete confirmation modal ---- */}
       {showDeleteConfirm && (

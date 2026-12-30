@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
+import { BrandLogo } from '../components/BrandLogo';
 import { section1Questions as CAMPUS_QUESTIONS } from '../data/section1Questions';
 import { normalizeStoredAnswers } from '../lib/section1';
 import { classifyFailure } from '../lib/retrieval';
@@ -242,6 +243,7 @@ export default function Section1() {
   return (
     <div style={styles.container}>
       <div style={styles.surveyCard}>
+        <BrandLogo variant="mark" className="brand-logo--sm brand-logo--gap" />
         {/* Progress bar — width animates; the percentage is ALSO text
             so progress never depends on motion alone. */}
         <div
@@ -364,9 +366,10 @@ const styles = {
   },
   questionTitle: {
     color: 'var(--text-primary)',
-    fontSize: '20px',
+    fontSize: 'var(--fs-name-fluid)',
     fontWeight: '700',
     lineHeight: '1.4',
+    maxWidth: 'var(--measure)',
     margin: '0 0 24px 0'
   },
   optionsContainer: {
@@ -379,6 +382,7 @@ const styles = {
     width: '100%',
     textAlign: 'left',
     padding: '16px',
+    minHeight: '48px',
     color: 'var(--text-primary)',
     fontSize: '15px',
     border: '1px solid var(--border-strong)',
@@ -393,7 +397,8 @@ const styles = {
     fontSize: '13px',
     fontWeight: '600',
     cursor: 'pointer',
-    padding: '4px',
+    minHeight: '48px',
+    padding: '4px 8px',
     outline: 'none',
     transition: 'color 0.2s'
   },
