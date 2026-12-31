@@ -73,6 +73,9 @@ check('SQL applies', true)
 await db.exec(sql)
 check('SQL is re-runnable', true)
 
+const unverified = await db.query(`select campus_id from public.users where id = $1`, [USER])
+check('an unverified user with an empty campus is not backfilled', unverified.rows[0].campus_id == null, JSON.stringify(unverified.rows[0]))
+
 const buckets = await db.query(`select id, file_size_limit, allowed_mime_types from storage.buckets order by id`)
 check('both photo buckets are limited to 5 MB and JPEG, PNG, WebP',
   buckets.rows.length === 2
@@ -90,6 +93,9 @@ check('verification sets campus from the email domain when campus is empty', ass
 const kept = await db.query(`select campus_id from public.users where id = $1`, [OLD])
 check('an existing campus is not rewritten', kept.rows[0].campus_id === CAMPUS)
 
+const backfilled = await db.query(`select campus_id from public.users where id = $1`, [OTHER])
+check('a verified user with an empty campus is backfilled from the email domain', backfilled.rows[0].campus_id === CAMPUS, JSON.stringify(backfilled.rows[0]))
+
 await db.exec('set role authenticated')
 await db.query(`select set_config('request.jwt.claim.sub', $1, false)`, [USER])
 let campusWrite = null
@@ -97,14 +103,14 @@ try { await db.query(`update public.users set campus_id = null where id = $1`, [
 await db.exec('reset role')
 check('a client cannot update campus_id', campusWrite && /permission denied/i.test(campusWrite.message), campusWrite?.message)
 
-for (let i = 0; i < 60; i++) {
+for (let i = 0; i < 30; i++) {
   await db.query(`insert into public.messages (sender_id, recipient_id, content) values ($1, $2, 'bot')`, [USER, OTHER])
 }
 let limited = null
 try {
   await db.query(`insert into public.messages (sender_id, recipient_id, content) values ($1, $2, 'bot')`, [USER, OTHER])
 } catch (e) { limited = e }
-check('the 61st message in an hour is rate limited', limited && /RATE_LIMITED/.test(limited.message), limited?.message)
+check('the 31st message in an hour is rate limited', limited && /RATE_LIMITED/.test(limited.message), limited?.message)
 
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

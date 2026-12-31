@@ -283,7 +283,7 @@ These shipped with PR #55.
    - Object: `src/pages/ProfileSetup.jsx`.
 3. The `user-photos` and `profile_photos` buckets had no file size or MIME limit. Both now allow at most 5 MB and only `image/jpeg`, `image/png`, and `image/webp`.
    - Object: `storage.buckets`.
-4. The migration chain already defined a message limit of 60 messages per sender per rolling hour, but live production had no `messages_rate_limit` trigger. That same limit is installed.
+4. The migration chain already defined a message limit of 60 messages per sender per rolling hour, but live production had no `messages_rate_limit` trigger. OWNER-APPROVED 2026-12-31: the installed limit is 30 messages per sender per rolling hour.
    - Objects: `public.enforce_message_rate_limit()`, trigger `messages_rate_limit` on `public.messages`.
 5. `send-notification` sent the caller-supplied `heading` and `message`. It now ignores those fields and sends fixed wording for a known notification type. The function is not deployed by this change.
    - Object: `supabase/functions/send-notification/index.ts`.
@@ -294,13 +294,16 @@ These shipped with PR #55.
    - Object: `public.campus_id_for_verified_email(uuid)`.
 2. Verification fills an empty campus and leaves an existing campus unchanged.
    - Object: `public.set_campus_on_verification()`.
+3. OWNER-APPROVED 2026-12-31: a one-time backfill sets `campus_id` from `campuses.email_domain` only when `campus_id` is null and the verified email domain matches. Live count at approval: 2 users. The 1 user whose campus does not match the email domain is left unchanged.
+   - Object: `supabase/sql/production/20261231270000_production_security_h1_h2_m4_h7.sql`.
 
-## Four security fixes — NEEDS OWNER CONFIRMATION
+## Four security fixes — owner decisions
 
-1. NEEDS OWNER CONFIRMATION: 1 live user has a campus that does not match their email domain. 2 live users have an empty campus even though their email domain matches a campus. Existing campus values were not changed, and empty campuses were not backfilled.
-2. NEEDS OWNER CONFIRMATION: notification texts, because the app has no current caller of `send-notification` and only some phrases already exist in product copy:
+1. OWNER-APPROVED: notification texts, as written:
    - `force_connect`: heading `MingleMate`, body `Force Connect: someone connected with you.`
    - `weekly_match`: heading `MingleMate`, body `Your weekly matches are ready.`
    - `new_match`: heading `New Match Alert`, body `You have a new match.`
    - `message`: heading `MingleMate`, body `You have a new message.`
+2. OWNER-APPROVED: message rate limit is 30 per sender per rolling hour.
+3. OWNER-APPROVED: backfill the 2 users whose campus is empty and whose verified email domain matches. Leave the 1 mismatched campus unchanged.
 

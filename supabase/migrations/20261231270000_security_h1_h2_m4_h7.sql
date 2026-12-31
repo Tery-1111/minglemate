@@ -1,11 +1,12 @@
 -- Staging/fresh DB: campus from verified email domain, photo bucket limits,
 -- and the migration-chain message rate limit.
 -- Apply AFTER 20261231260000_relationship_visibility.sql.
--- Re-runnable. Does not change existing users' campus_id.
+-- Re-runnable. Leaves a non-null campus_id unchanged.
+-- Fills a null campus_id only when the verified email domain matches.
 -- Production copy: supabase/sql/production/20261231270000_production_security_h1_h2_m4_h7.sql
 --
 -- Message limit reused from the migration chain:
---   60 messages per sender per rolling hour.
+--   30 messages per sender per rolling hour.
 --   Live production currently has no messages_rate_limit trigger.
 --
 -- ROLLBACK (commented):
@@ -67,6 +68,11 @@ create trigger trg_set_campus_on_verification
 revoke all on function public.campus_id_for_verified_email(uuid) from public, anon, authenticated;
 revoke all on function public.set_campus_on_verification() from public, anon, authenticated;
 
+update public.users u
+set campus_id = public.campus_id_for_verified_email(u.id)
+where u.campus_id is null
+  and public.campus_id_for_verified_email(u.id) is not null;
+
 -- ------------------------------------------------------------
 -- H2. Photo buckets: 5 MB, JPEG/PNG/WebP only.
 --     Matches the client checks in Photos.jsx and PhotoUpload.jsx.
@@ -78,7 +84,7 @@ where id in ('user-photos', 'profile_photos');
 
 -- ------------------------------------------------------------
 -- M4. Reinstall the migration-chain message rate limit:
---     60 messages per sender per rolling hour.
+--     30 messages per sender per rolling hour.
 -- ------------------------------------------------------------
 create or replace function public.enforce_message_rate_limit()
 returns trigger
@@ -92,7 +98,7 @@ begin
     from public.messages m
     where m.sender_id = new.sender_id
       and m.sent_at > now() - interval '1 hour'
-  ) >= 60 then
+  ) >= 30 then
     raise exception 'RATE_LIMITED'
       using errcode = 'P0001',
             hint = 'Wait a bit before sending more messages.';

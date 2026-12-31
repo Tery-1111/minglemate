@@ -1,14 +1,17 @@
 -- PRODUCTION: campus from verified email domain, photo bucket limits,
 -- message rate limit, and notification wording support.
 -- Apply AFTER 20261231260000_production_relationship_visibility.sql.
--- Re-runnable. Does not change existing users' campus_id.
+-- Re-runnable. Leaves a non-null campus_id unchanged.
+-- One-time backfill, owner-approved 2026-12-31: set campus_id from
+-- campuses.email_domain only when campus_id is null and the verified
+-- email domain matches. A mismatched campus is left unchanged.
 -- Does not deploy the send-notification Edge Function.
 --
 -- STATUS: NOT APPLIED. Production is hand-applied.
 -- Matching copy: supabase/migrations/20261231270000_security_h1_h2_m4_h7.sql
 --
 -- Message limit reused from the migration chain:
---   60 messages per sender per rolling hour.
+--   30 messages per sender per rolling hour. Owner-approved 2026-12-31.
 --   Live production currently has no messages_rate_limit trigger.
 --
 -- ROLLBACK (commented):
@@ -24,7 +27,8 @@
 -- ------------------------------------------------------------
 -- H1. Campus comes from the verified university email domain.
 --     Clients cannot insert or update campus_id.
---     Existing campus_id values are left unchanged.
+--     A non-null campus_id is left unchanged.
+--     A null campus_id is filled only when the verified email domain matches.
 -- ------------------------------------------------------------
 revoke insert (campus_id), update (campus_id) on public.users from public, anon, authenticated;
 
@@ -70,6 +74,13 @@ create trigger trg_set_campus_on_verification
 revoke all on function public.campus_id_for_verified_email(uuid) from public, anon, authenticated;
 revoke all on function public.set_campus_on_verification() from public, anon, authenticated;
 
+-- Owner-approved one-time backfill. Only empty campuses whose verified
+-- email domain matches a campus. Existing campus values stay as they are.
+update public.users u
+set campus_id = public.campus_id_for_verified_email(u.id)
+where u.campus_id is null
+  and public.campus_id_for_verified_email(u.id) is not null;
+
 -- ------------------------------------------------------------
 -- H2. Photo buckets: 5 MB, JPEG/PNG/WebP only.
 --     Matches the client checks in Photos.jsx and PhotoUpload.jsx.
@@ -81,7 +92,7 @@ where id in ('user-photos', 'profile_photos');
 
 -- ------------------------------------------------------------
 -- M4. Reinstall the migration-chain message rate limit:
---     60 messages per sender per rolling hour.
+--     30 messages per sender per rolling hour.
 -- ------------------------------------------------------------
 create or replace function public.enforce_message_rate_limit()
 returns trigger
@@ -95,7 +106,7 @@ begin
     from public.messages m
     where m.sender_id = new.sender_id
       and m.sent_at > now() - interval '1 hour'
-  ) >= 60 then
+  ) >= 30 then
     raise exception 'RATE_LIMITED'
       using errcode = 'P0001',
             hint = 'Wait a bit before sending more messages.';
