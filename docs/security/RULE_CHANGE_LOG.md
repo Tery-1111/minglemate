@@ -356,6 +356,18 @@ NEW (owner-approved 2026-12-31 17:56 EAT). A client insert derives `campus_id` f
 2. NEW (owner-approved 2026-12-31). `initiate-payment`, `intasend-webhook`, `payment-callback`, and `send-notification` reject a body over 64 KB with HTTP 413 and a generic error. `check-admin`, `match-generator`, and `request-account-deletion` do not read a request body, so they are unchanged.
    - Object: `supabase/functions/_shared/readBody.ts`.
 
+## CSP script-src — changed rules
+
+CHANGED (owner-approved 2026-12-31). `script-src` previously allowed `'unsafe-inline'`. It now allows only `'self'`, `https://challenges.cloudflare.com`, and `https://cdn.onesignal.com`. The OneSignal bootstrap moved from an inline script to `/onesignal-init.js`. `connect-src` also allows `https://api.onesignal.com`, which the OneSignal SDK calls after it loads. `style-src` is unchanged.
+- Objects: `vercel.json`, `index.html`, `public/onesignal-init.js`.
+
+## Photo verification and random filenames — changed and new rules
+
+1. NEW (owner-approved 2026-12-31). A photo is visible to anyone other than its owner only after `verify-photo` confirms the stored bytes are JPEG, PNG, or WebP and sets `photos.verified`. An invalid file is deleted and the user sees an error. The owner can still see their own unverified photo. PR #55 relationship rules are otherwise unchanged.
+   - Objects: `public.photos.verified`, `public.can_view_user_photo`, `supabase/functions/verify-photo`.
+2. CHANGED (owner-approved 2026-12-31). New uploads previously used a fixed or timestamped file name. New uploads use `crypto.randomUUID()` in the file name, still inside the user's folder. Existing objects are untouched. The file name keeps the `facial_` or `full_body_` prefix so the existing storage visibility fallback still knows the photo kind.
+   - Objects: `src/pages/Photos.jsx`, `src/pages/PhotoUpload.jsx`.
+
 ## Terms acceptance gate — changed and new rules
 
 1. NEW (owner-approved 2026-12-31). A signed-in user whose `terms_accepted_at` is null sees a one-time accept screen before using the app. Accepting calls `accept_terms()`, which sets the timestamp and version `unversioned` on the server. This does not send anyone back to onboarding.

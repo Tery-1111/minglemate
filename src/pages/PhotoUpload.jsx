@@ -93,7 +93,7 @@ export default function PhotoUpload() {
         return
       }
       const file = await convertToJpeg(originalFile)
-      const path = `${userId}/${slot.key}.jpg`
+      const path = `${userId}/${slot.type}_${crypto.randomUUID()}.jpg`
 
       const { error: uploadError } = await supabase.storage
         .from('user-photos')
@@ -116,6 +116,12 @@ export default function PhotoUpload() {
         photo_type: slot.type,
         display_order: slot.order
       }, { onConflict: 'user_id,photo_type' })
+      const verified = await supabase.functions.invoke('verify-photo', { body: { photo_type: slot.type } })
+      if (verified.error || verified.data?.verified !== true) {
+        setError('That file is not a JPEG, PNG, or WebP image.')
+        setLoading(false)
+        return
+      }
     }
 
     setLoading(false)

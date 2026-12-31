@@ -47,15 +47,7 @@
     <meta name="twitter:image" content="https://minglemate.vercel.app/og-image.png" />
 
     <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
-    <script>
-      window.OneSignalDeferred = window.OneSignalDeferred || [];
-      OneSignalDeferred.push(async function(OneSignal) {
-        await OneSignal.init({
-          appId: "1e904663-2270-486d-9970-81c4ae75fe91",
-          allowLocalhostAsSecureOrigin: true,
-        });
-      });
-    </script>
+    <script src="/onesignal-init.js" defer></script>
   </head>
   <body>
     <div id="root"></div>
