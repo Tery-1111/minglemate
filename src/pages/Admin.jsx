@@ -136,6 +136,10 @@ export default function Admin() {
       setMfaFactorId(verified.id)
       return
     }
+    // An unfinished enrollment blocks a second enroll. Clear it so the owner
+    // can still enroll from an aal1 session before admin RPCs require aal2.
+    const pending = (factors?.totp || []).find(f => f.status !== 'verified')
+    if (pending) await supabase.auth.mfa.unenroll({ factorId: pending.id })
     const { data, error: enrollError } = await supabase.auth.mfa.enroll({
       factorType: 'totp',
       friendlyName: 'MingleMate admin'
@@ -165,6 +169,7 @@ export default function Admin() {
       setError(verifyError.message)
       return
     }
+    await supabase.auth.refreshSession()
     setMfaRequired(false)
     setIsAdmin(true)
     loadData()

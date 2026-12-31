@@ -316,8 +316,9 @@ begin
 end;
 $$;
 
--- is_admin / am_i_admin stay membership checks. Privileged RPCs use
--- admin_require_permission, which also requires aal2.
+-- is_admin / am_i_admin stay membership checks and remain callable at aal1
+-- so /admin can enroll TOTP before any privileged RPC requires aal2.
+-- Privileged RPCs use admin_require_permission, which also requires aal2.
 drop function if exists public.am_i_admin();
 
 create or replace function public.is_admin()

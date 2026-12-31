@@ -22,6 +22,10 @@ function check(name, ok, detail = '') {
 
 check('frontend requires MFA enrollment or challenge',
   /Admin MFA/.test(adminJsx) && /mfa\.enroll/.test(adminJsx) && /mfa\.verify/.test(adminJsx))
+check('enrollment stays available before aal2',
+  /mfa_required/.test(adminJsx) && /refreshSession/.test(adminJsx) && /am_i_admin/.test(adminJsx))
+check('am_i_admin does not require aal2',
+  /am_i_admin stay membership checks and remain callable at aal1/.test(sql))
 check('frontend signs out after 30 minutes idle',
   /30 \* 60 \* 1000/.test(adminJsx) && /signOut/.test(adminJsx))
 check('frontend has audit and role tabs for super_admin',
@@ -154,6 +158,11 @@ async function expectFail(label, fn, pattern) {
   try { await fn() } catch (caught) { error = caught }
   check(label, error && pattern.test(String(error.message || error)), error ? String(error.message) : 'no error')
 }
+
+const aal1Admin = await asUser(OWNER, 'aal1', () => db.query(`select public.am_i_admin() as data`))
+check('owner can call am_i_admin at aal1',
+  aal1Admin.rows[0].data?.is_admin === true && aal1Admin.rows[0].data?.mfa_required === true,
+  JSON.stringify(aal1Admin.rows[0].data))
 
 await expectFail('admin RPC without aal2 is refused', async () => {
   await asUser(OWNER, 'aal1', () => db.query(`select public.admin_overview()`))
