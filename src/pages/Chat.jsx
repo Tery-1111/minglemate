@@ -576,7 +576,16 @@ export default function Chat() {
         </div>
       ) : (
         <div className="chat-input-area chat-input-blocked">
-          <span>Answers are guided questions only. Typed chat is not available.</span>
+          <span>Guided questions only. Typed chat is not available.</span>
+          {(s2Progress?.last_question_sent || 0) < section2Questions.length && (
+            <button
+              className="chat-send-btn"
+              disabled={sendingBot}
+              onClick={() => sendBotQuestion((s2Progress?.last_question_sent || 0) + 1, s2Progress, currentUser, matchId)}
+            >
+              Next question
+            </button>
+          )}
         </div>
       )}
     </div>

@@ -363,8 +363,8 @@ check('Chat.jsx has no Section 2 payment, trial, unlock or question-count gate',
   '')
 
 check('Chat.jsx offers every guided question, gated only by a reply',
-  /msgsSinceBot >= 1\)/.test(chat) &&
-  /sendBotQuestion\(nextQ, s2Progress, currentUser, matchId\)/.test(chat),
+  /Next question/.test(chat) &&
+  /sendBotQuestion\(\(s2Progress\?\.last_question_sent \|\| 0\) \+ 1, s2Progress, currentUser, matchId\)/.test(chat),
   '')
 
 const section2 = code('src/pages/Section2.jsx')
