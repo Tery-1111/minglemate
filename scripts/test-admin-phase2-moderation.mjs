@@ -137,5 +137,30 @@ try {
 } catch (error) { expireError = error }
 check('restriction without expiry is refused', expireError && /expiry/.test(expireError.message), expireError?.message)
 
+const SUPPORT = 'aaaaaaaa-0000-4000-8000-000000000023'
+const MOD = 'aaaaaaaa-0000-4000-8000-000000000024'
+await db.query(`insert into public.users (id, email, full_name) values ($1, 's@example.com', 'Support'), ($2, 'm@example.com', 'Mod')`, [SUPPORT, MOD])
+await db.query(`insert into public.admin_users (user_id, role) values ($1, 'support'), ($2, 'moderator')`, [SUPPORT, MOD])
+
+async function expectDenied(label, userId) {
+  let error = null
+  try {
+    await asUser(userId, 'aal2', () => db.query(
+      `select public.admin_sanction_user($1, 'suspension', 'not allowed', null)`,
+      [TARGET]
+    ))
+  } catch (caught) { error = caught }
+  check(label, error && /Forbidden|permission|MFA/i.test(error.message), error?.message || 'no error')
+}
+await expectDenied('support cannot sanction a user', SUPPORT)
+await expectDenied('a normal user cannot sanction a user', REPORTER)
+
+const auditBefore = await db.query(`select count(*)::int as n from public.admin_audit_log`)
+let auditError = null
+try { await db.query(`update public.admin_audit_log set category = 'tampered'`) } catch (error) { auditError = error }
+check('moderation audit rows reject updates', auditError && /append-only/.test(auditError.message), auditError?.message)
+const auditAfter = await db.query(`select count(*)::int as n from public.admin_audit_log`)
+check('sanction writes an audit row', auditAfter.rows[0].n > 0 && auditBefore.rows[0].n === auditAfter.rows[0].n)
+
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)
