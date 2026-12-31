@@ -53,6 +53,12 @@ export default function AuthGuard({ children }) {
         setState({ status: 'unconfirmed', error: null, email: data.user.email })
         return
       }
+      const terms = await supabase.rpc('my_terms_accepted')
+      if (!alive) return
+      if (!terms.error && terms.data !== true && location.pathname !== '/accept-terms') {
+        setState({ status: 'redirect', error: null, to: '/accept-terms' })
+        return
+      }
       // Onboarding gate: the database decides which step is pending, and
       // onboardingRedirect decides whether this path is one of them.
       let result = await fetchOnboardingStatus(supabase)

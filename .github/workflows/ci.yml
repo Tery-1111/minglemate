@@ -175,3 +175,6 @@ jobs:
 
       - name: Password and body-limit tests
         run: npm run test:password-body
+
+      - name: Terms gate tests
+        run: npm run test:terms-gate

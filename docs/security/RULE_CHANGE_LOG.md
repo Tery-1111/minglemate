@@ -356,6 +356,13 @@ NEW (owner-approved 2026-12-31 17:56 EAT). A client insert derives `campus_id` f
 2. NEW (owner-approved 2026-12-31). `initiate-payment`, `intasend-webhook`, `payment-callback`, and `send-notification` reject a body over 64 KB with HTTP 413 and a generic error. `check-admin`, `match-generator`, and `request-account-deletion` do not read a request body, so they are unchanged.
    - Object: `supabase/functions/_shared/readBody.ts`.
 
+## Terms acceptance gate — changed and new rules
+
+1. NEW (owner-approved 2026-12-31). A signed-in user whose `terms_accepted_at` is null sees a one-time accept screen before using the app. Accepting calls `accept_terms()`, which sets the timestamp and version `unversioned` on the server. This does not send anyone back to onboarding.
+   - Objects: `src/pages/AcceptTerms.jsx`, `src/components/AuthGuard.jsx`, `public.accept_terms()`, `public.my_terms_accepted()`.
+2. CHANGED (owner-approved 2026-12-31). A client insert or update can no longer set `terms_accepted_at` or `terms_version`. Email signup still records acceptance through `handle_new_user()` from the existing checkbox metadata.
+   - Object: trigger `trg_users_protect_terms`.
+
 ## Turnstile CAPTCHA — UI only
 
 No rule change. Owner-approved 2026-12-31 19:11 EAT. Confirmation-code resend now sends the Turnstile token, and each auth screen resets the widget after an attempt because the token is single-use. With no site key, submission is still allowed.
