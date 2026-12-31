@@ -12,7 +12,8 @@ This log covers the admin and visibility work shipped on 2026-12-31:
 - PR #55, relationship visibility, merged
 - PR #58, user_photos integer slot_key hotfix, merged
 - PR #56, four security fixes (H1, H2, M4, H7), merged and not applied to production
-- Security audit items M1, M2, M3, M5, L1, L2, L3, L4, open and not applied to production
+- Security audit items M1, M2, M3, M5, L1, L2, L3, L4, merged
+- Campus server-side trigger, applied to production 2026-12-31 17:59:49 EAT
 
 Each entry states the behaviour first, then the object name and the PR.
 
@@ -337,5 +338,16 @@ NEW RULE (owner-approved 2026-12-31 17:32 EAT). In the legacy public.user_photos
 4. NEEDS OWNER CONFIRMATION: Vercel preview URLs other than `https://minglemate-ax7f.vercel.app` are not on the CORS allow list.
 5. NEEDS OWNER CONFIRMATION: deletion of any unused function waits for approval of the exact list in `docs/security/UNUSED_FUNCTIONS.md`.
 6. NEEDS OWNER CONFIRMATION: production did not contain the PR #55 visibility functions on 2026-12-31, although that pull request is merged in git.
+
+## Campus server-side — changed rules
+
+CHANGED (owner-approved 2026-12-31 17:56 EAT). A client update of `campus_id` is now silently ignored instead of denied. The `UPDATE (campus_id)` grant is restored so the old profile form can save. The stored campus stays as it was.
+- Objects: `public.enforce_campus_server_side()`, trigger `trg_campus_server_side` on `public.users`, grant `UPDATE (campus_id)` on `public.users` to `authenticated`.
+
+## Campus server-side — new rules
+
+NEW (owner-approved 2026-12-31 17:56 EAT). A client insert derives `campus_id` from the verified email through `public.campus_id_for_verified_email`. A submitted campus is not stored.
+- Object: trigger `trg_campus_server_side` on `public.users`.
+
 
 

@@ -140,6 +140,9 @@ jobs:
       - name: Security fix tests
         run: npm run test:security-fixes
 
+      - name: Campus server-side tests
+        run: npm run test:campus-server-side
+
       - name: RLS audit tests
         run: npm run test:rls-audit
 
