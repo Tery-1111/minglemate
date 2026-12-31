@@ -3,6 +3,7 @@ import { useEffect, useState, lazy, Suspense } from 'react'
 import { supabase } from './supabaseClient'
 import { applySeo, applySiteJsonLd, applyWebAppJsonLd, ROUTE_SEO } from './seo'
 import MaintenanceBanner from './components/MaintenanceBanner'
+import { useOnlineStatus } from './hooks/useOnlineStatus'
 import { ANNOUNCEMENT_COPY } from './lib/questionnaire'
 import AuthGuard from './components/AuthGuard'
 import MainTabsLayout from './components/MainTabsLayout'
@@ -77,6 +78,7 @@ function App() {
   // default) renders nothing.
   const [maintenanceMessage, setMaintenanceMessage] = useState('')
   const [announcement, setAnnouncement] = useState('')
+  const online = useOnlineStatus()
 
   useEffect(() => {
     let active = true
@@ -98,6 +100,9 @@ function App() {
   return (
     <BrowserRouter>
       <SeoManager />
+      {!online && (
+        <MaintenanceBanner message="You are offline. Some actions will work again when the connection returns." onDismiss={() => {}} />
+      )}
       {maintenanceMessage && (
         <MaintenanceBanner message={maintenanceMessage} onDismiss={() => setMaintenanceMessage('')} />
       )}
