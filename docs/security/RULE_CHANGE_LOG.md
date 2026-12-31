@@ -172,7 +172,7 @@ Each entry states the behaviour first, then the object name and the PR.
 47. Phase 0b blocked client bio writes. The owner may update bio again. A new or changed bio must be at most 300 characters and must pass the contact-info check. The same contact-info check applies to prompt answers. Prompt answers stay limited to 280 characters and 3 prompts.
     - Objects: update grant on `public.users.bio`; `public.guard_display_name()`.
 
-48. Phase 0b removed the onboarding bio requirement. Onboarding again requires a trimmed bio of at least 50 characters, the rule that existed before phase 0b. The contact screen again requires that bio and saves it.
+48. Phase 0b removed the onboarding bio requirement. Onboarding again requires a trimmed bio of at least 50 characters, the rule that existed before phase 0b. The contact screen again requires that bio and saves it. The phase 0b test assertion that ProfileSetup must not write a bio is updated to the restored rule.
     - Objects: `public.onboarding_missing_row(public.users)`, `public.onboarding_status()`, `src/pages/ProfileSetup.jsx`, `src/lib/onboarding.js`.
 
 49. User detail returned bio to support and moderators. Those roles no longer receive bio or prompt answers. A super admin receives them only when the request includes the `bio` category and a reason of at least 4 characters.

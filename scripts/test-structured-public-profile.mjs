@@ -16,7 +16,7 @@ function check(name, ok, detail = '') {
 }
 
 check('MatchDetail does not select bio', !/age, bio, interests/.test(matchDetail))
-check('ProfileSetup no longer writes a bio', !/bio: form\.bio/.test(profileSetup) && !/name="bio"/.test(profileSetup))
+check('ProfileSetup again requires and writes the onboarding bio', /bio: form\.bio\.trim\(\)/.test(profileSetup) && /name="bio"/.test(profileSetup) && /at least 50 characters/.test(profileSetup))
 
 const db = new PGlite()
 const A = 'aaaaaaaa-0000-4000-8000-000000000001'
