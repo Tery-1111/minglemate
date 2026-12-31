@@ -83,6 +83,13 @@ await db.exec(`
 await db.exec(phase1)
 await db.exec(sql)
 check('phase 2 SQL applies after phase 1', true)
+const created = await db.query(`
+  select column_name from information_schema.columns
+  where table_schema = 'public' and table_name = 'reports' and column_name = 'created_at'
+`)
+check('phase 2 adds reports.created_at when the live table lacks it', created.rows.length === 1)
+const stamped = await db.query(`select created_at from public.reports limit 1`)
+check('existing reports receive a created_at value', stamped.rows[0]?.created_at != null)
 
 await db.exec(sql)
 check('phase 2 SQL is re-runnable', true)

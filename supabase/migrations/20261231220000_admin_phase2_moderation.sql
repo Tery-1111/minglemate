@@ -20,7 +20,9 @@
 -- drop table if exists public.user_sanctions;
 -- */
 
+-- Live reports has no created_at; admin_reports_list currently returns null.
 alter table public.reports add column if not exists created_at timestamptz default now();
+update public.reports set created_at = now() where created_at is null;
 alter table public.reports add column if not exists category text;
 alter table public.reports add column if not exists evidence text;
 alter table public.reports add column if not exists status text default 'open';
