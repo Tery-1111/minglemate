@@ -24,6 +24,7 @@ This folder holds the 2026-12-31 evidence audit and the Fastify design. Applicat
 | [BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md) | Backups |
 | [SECURITY_TESTING.md](SECURITY_TESTING.md) | Tests and CI gaps |
 | [VULNERABILITY_MANAGEMENT.md](VULNERABILITY_MANAGEMENT.md) | Patching and scanning |
-| [INCIDENT_RESPONSE.md](INCIDENT_RESPONSE.md) | Short IR procedure |
+| [INCIDENT_RESPONSE.md](INCIDENT_RESPONSE.md) | Severity, containment, recovery, ODPC notice |
+| [DATA_RETENTION.md](DATA_RETENTION.md) | Current retention behaviour vs proposed periods |
 
 Remediation follows **minimum changes, maximum efficiency**: reuse Supabase Auth, RLS, RPCs, and existing Edge Functions. Fastify is optional and only for operations that still need a server after those closes.
