@@ -4,6 +4,7 @@ import { supabase } from '../supabaseClient'
 import { signPhotoUrls } from '../lib/photoUrls'
 import FadeImage from '../components/FadeImage'
 import Section2Comparison from '../components/Section2Comparison'
+import { loadViewerProfile } from '../lib/viewerProfile'
 import './MatchDetail.css'
 
 // OPEN MATCH: same experience for Tier 1 / Tier 2 / Qrashe.
@@ -14,7 +15,6 @@ export default function MatchDetail() {
   const navigate = useNavigate()
   const { userId: matchId } = useParams()
   const [profile, setProfile] = useState(null)
-  const [bodyPhoto, setBodyPhoto] = useState(null)
   const [facePhoto, setFacePhoto] = useState(null)
   const [tier, setTier] = useState(null)          // 'tier1' | 'tier2' | 'qrashe'
   const [unlock, setUnlock] = useState(null)      // my paid unlock row, if any
@@ -47,27 +47,23 @@ export default function MatchDetail() {
     const uid = session.user.id
     setMyId(uid)
 
-    // Profile (public columns only) + photos (face for header, body primary)
-    const { data: u } = await supabase
-      .from('profiles_public')
-      .select('id, full_name, age, interests')
-      .eq('id', matchId)
-      .single()
+    // Relationship RPC: a Discover viewer receives first name and age.
+    // An established connection also receives interests, bio, and prompts.
+    const u = await loadViewerProfile(matchId)
     setProfile(u || null)
 
+    // Opened match header stays on the facial photo. Full-body is shown
+    // only inside the Section 2 comparison, and only if the database allows it.
     const { data: photos } = await supabase
       .from('photos')
       .select('photo_url, photo_type')
       .eq('user_id', matchId)
+      .eq('photo_type', 'facial')
       .order('display_order')
     const photoRows = photos || []
     const signedPhotos = await signPhotoUrls(photoRows.map(p => p.photo_url))
-    const signedFor = type => {
-      const row = photoRows.find(p => p.photo_type === type)
-      return row ? (signedPhotos.get(row.photo_url) ?? null) : null
-    }
-    setBodyPhoto(signedFor('full_body'))
-    setFacePhoto(signedFor('facial'))
+    const facial = photoRows.find(p => p.photo_type === 'facial')
+    setFacePhoto(facial ? (signedPhotos.get(facial.photo_url) ?? null) : null)
 
     // Tier: Qrashe pair (matches) or weekly tier (match_history, both directions)
     const { data: qrashe } = await supabase
@@ -221,20 +217,19 @@ export default function MatchDetail() {
   }
 
   const connectTarget = connectPurpose()
-  const firstName = profile.full_name.split(' ')[0]
+  const firstName = profile.first_name || ''
 
   return (
     <div className="md-page">
       <div className="md-card">
         <button className="md-back" onClick={() => navigate(-1)} aria-label="Go back">←</button>
 
-        {/* Full-body photo is the hero; facial remains the card photo.
-            CONTINUITY: the photo fades in over its own box (no pop, no
-            layout shift) — the same box the skeleton occupied. */}
-        {bodyPhoto || facePhoto ? (
+        {/* Facial photo on the opened match. Full-body stays on the
+            Section 2 comparison below. */}
+        {facePhoto ? (
           <FadeImage
-            src={bodyPhoto || facePhoto}
-            alt={profile.full_name}
+            src={facePhoto}
+            alt={firstName}
             className="md-photo-wrap"
             imgClassName="md-photo"
             decoding="async"
@@ -244,10 +239,22 @@ export default function MatchDetail() {
         )}
         <div className="md-info">
           <div className="md-id rise-in">
-            <h1 className="md-name display">{profile.full_name}, {profile.age}</h1>
+            <h1 className="md-name display">{firstName}, {profile.age}</h1>
           </div>
 
-          {profile.interests && profile.interests.length > 0 && (
+          {profile.bio && <p className="md-bio">{profile.bio}</p>}
+          {Array.isArray(profile.profile_prompts) && profile.profile_prompts.map(prompt => (
+            <p key={prompt.id} className="md-prompt"><strong>{prompt.question}</strong> {prompt.answer}</p>
+          ))}
+
+          {profile.relationship === 'connected' && profile.campus && (
+            <p className="md-campus">{profile.campus}</p>
+          )}
+          {profile.relationship === 'connected' && profile.residence_type && (
+            <p className="md-residence">{profile.residence_type.replace(/_/g, ' ')}</p>
+          )}
+
+          {profile.relationship === 'connected' && profile.interests && profile.interests.length > 0 && (
             <div className="md-interests rise-in" style={{ animationDelay: '140ms' }}>
               {profile.interests.slice(0, 6).map(tag => (
                 <span key={tag} className="md-tag">{tag}</span>

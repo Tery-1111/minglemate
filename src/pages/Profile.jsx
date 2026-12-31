@@ -10,6 +10,7 @@ import {
   PROMPT_LIBRARY,
   LOOKING_FOR_OPTIONS,
   validateProfileEdits,
+  BIO_MAX,
 } from '../lib/profile'
 import './Profile.css'
 
@@ -162,6 +163,7 @@ export default function Profile() {
 
     // Same limits the DB constraints enforce (bio 300, prompts <= 3)
     const check = validateProfileEdits({
+      bio: form.bio,
       prompts: promptDraft,
       looking_for: form.looking_for,
       interests: form.interests,
@@ -178,6 +180,7 @@ export default function Profile() {
     const { error: updateError } = await supabase
       .from('users')
       .update({
+        bio: check.value.bio,
         residence_type: form.residence_type,
         looking_for: check.value.looking_for,
         interests: check.value.interests,
@@ -293,6 +296,17 @@ export default function Profile() {
 
         {editing ? (
           <div className="profile-edit-form">
+            <label className="profile-field-label">Bio</label>
+            <textarea
+              className="prompt-answer-input"
+              value={form.bio}
+              rows={3}
+              maxLength={BIO_MAX}
+              placeholder="A short bio. No phone numbers, links, or handles."
+              onChange={e => setForm({ ...form, bio: e.target.value })}
+            />
+            <p className="prompt-answer-counter">{(form.bio || '').length} / {BIO_MAX}</p>
+
             <label className="profile-field-label">Relationship intention</label>
             <select
               className="profile-select"
@@ -398,7 +412,7 @@ export default function Profile() {
           </div>
         ) : (
           <>
-            {user?.bio && <p className="profile-bio">Your previous bio is private: {user.bio}</p>}
+            {user?.bio && <p className="profile-bio">{user.bio}</p>}
             {user?.looking_for && (
               <p className="profile-residence">
                 💫 {LOOKING_FOR_OPTIONS.find(o => o.value === user.looking_for)?.label || user.looking_for}

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { signPhotoUrl } from '../lib/photoUrls'
+import { loadViewerProfile } from '../lib/viewerProfile'
 import './ForceConnect.css'
 
 // FORCE CONNECT: confirmation for the KSh 80 payment that creates a
@@ -23,11 +24,7 @@ export default function ForceConnect() {
     const { data: { session } } = await supabase.auth.getSession()
     if (!session) { navigate('/'); return }
 
-    const { data: u } = await supabase
-      .from('profiles_public')
-      .select('id, full_name, age')
-      .eq('id', userId)
-      .single()
+    const u = await loadViewerProfile(userId)
     setProfile(u || null)
 
     if (u) {
@@ -71,7 +68,7 @@ export default function ForceConnect() {
     )
   }
 
-  const firstName = profile.full_name.split(' ')[0]
+  const firstName = profile.first_name || ''
 
   return (
     <div className="fc-page">
@@ -83,12 +80,12 @@ export default function ForceConnect() {
 
         <div className="fc-person">
           {face ? (
-            <img src={face} alt={profile.full_name} className="fc-photo" loading="lazy" />
+            <img src={face} alt={firstName} className="fc-photo" loading="lazy" />
           ) : (
             <span className="fc-photo fc-photo-empty" aria-hidden="true">{firstName.charAt(0)}</span>
           )}
           <div className="fc-person-info">
-            <span className="fc-name">{profile.full_name}, {profile.age}</span>
+            <span className="fc-name">{firstName}, {profile.age}</span>
             <span className="fc-person-sub">Not matched with you yet — that's what this does.</span>
           </div>
         </div>

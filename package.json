@@ -23,6 +23,7 @@
     "test:admin-phase3": "node scripts/test-admin-phase3-dashboard.mjs",
     "test:admin-phase4": "node scripts/test-admin-phase4-payments.mjs",
     "test:admin-phase5": "node scripts/test-admin-phase5-content.mjs",
+    "test:relationship-visibility": "node scripts/test-relationship-visibility.mjs",
     "sql:wp2-production": "node scripts/gen-wp2-production-sql.mjs"
   },
   "dependencies": {

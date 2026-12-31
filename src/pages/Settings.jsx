@@ -46,11 +46,7 @@ export default function Settings() {
     setMe(rows?.[0] || null)
 
     // Blocks I made — show who and let me unblock
-    const { data: blocks } = await supabase
-      .from('user_blocks')
-      .select('blocked_id, created_at, profile:users!user_blocks_blocked_id_fkey(full_name)')
-      .eq('blocker_id', user.id)
-      .order('created_at', { ascending: false })
+    const { data: blocks } = await supabase.rpc('my_blocked_users')
     setBlocked(blocks || [])
 
     setLoading(false)

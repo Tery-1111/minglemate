@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { signPhotoUrls } from '../lib/photoUrls'
+import { loadViewerProfile } from '../lib/viewerProfile'
 import BottomNav from '../components/BottomNav'
 import TopBadge from '../components/TopBadge'
 import './Matches.css'
@@ -81,16 +82,13 @@ export default function Matches() {
     ])
 
     async function hydrate(id) {
-      const { data: u } = await supabase
-        .from('profiles_public')
-        .select('id, full_name, age, interests, gender')
-        .eq('id', id)
-        .single()
+      const u = await loadViewerProfile(id)
       if (!u) return null
       const { data: photos } = await supabase
         .from('photos')
         .select('photo_url, photo_type')
         .eq('user_id', id)
+        .eq('photo_type', 'facial')
         .order('display_order')
       const photoRows = photos || []
       const signed = await signPhotoUrls(photoRows.map(p => p.photo_url))
@@ -243,7 +241,7 @@ function MatchCard({ match, tier, enterDelay = 0, onOpen }) {
   // remain in the DB for historical rows.
 
   const facial = match.photos?.find(p => p.photo_type === 'facial') || match.photos?.[0]
-  const firstName = (match.full_name || '').split(' ')[0]
+  const firstName = match.first_name || ''
 
   return (
     <div
@@ -251,7 +249,7 @@ function MatchCard({ match, tier, enterDelay = 0, onOpen }) {
       style={enterDelay ? { animationDelay: `${enterDelay}ms` } : undefined}
       role="button"
       tabIndex={0}
-      aria-label={`Open match with ${match.full_name}`}
+      aria-label={`Open match with ${firstName}`}
       onClick={onOpen}
       onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen() } }}
     >
@@ -271,7 +269,7 @@ function MatchCard({ match, tier, enterDelay = 0, onOpen }) {
       {/* Cards show the FACIAL photo; full-body is shown on the opened
           match screen. Name sits on a scrim, exactly like Discover. */}
       <div className="match-scrim">
-        <span className="match-name">{match.full_name}</span>
+        <span className="match-name">{firstName}</span>
         <span className="match-age">{match.age}</span>
       </div>
 

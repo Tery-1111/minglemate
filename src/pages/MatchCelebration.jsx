@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { BrandLogo } from '../components/BrandLogo'
 import { signPhotoUrl } from '../lib/photoUrls'
+import { loadViewerProfile } from '../lib/viewerProfile'
 import { classifyKind, FAILURE_KIND } from '../lib/retrieval'
 import './MatchCelebration.css'
 
@@ -247,12 +248,8 @@ export default function MatchCelebration() {
   // makes the partner unavailable, never "no match".
   async function hydrate(id) {
     try {
-      const { data: u, error: profileError } = await supabase
-        .from('profiles_public')
-        .select('id, full_name, age')
-        .eq('id', id)
-        .single()
-      if (profileError || !u) return null
+      const u = await loadViewerProfile(id)
+      if (!u) return null
 
       let face = null
       try {
@@ -389,7 +386,7 @@ export default function MatchCelebration() {
               aria-hidden={beat !== 'matched' ? true : undefined}
             >
               {c.person.face ? (
-                <img src={c.person.face} alt={c.person.full_name} className="celebration-photo" />
+                <img src={c.person.face} alt={c.person.first_name} className="celebration-photo" />
               ) : (
                 <div className="celebration-photo celebration-photo-empty" aria-hidden="true">
                   <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
@@ -398,7 +395,7 @@ export default function MatchCelebration() {
                   </svg>
                 </div>
               )}
-              <div className="celebration-person-name">{c.person.full_name}, {c.person.age}</div>
+              <div className="celebration-person-name">{c.person.first_name}, {c.person.age}</div>
               <div className="celebration-tier" style={{ color: c.color }}>{c.label}</div>
             </div>
           ))}

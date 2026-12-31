@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
+import { loadViewerProfile } from '../lib/viewerProfile'
 import './Chat.css'
 
 // Owner rule: no raw/free-text messaging between users. Guided bot questions only.
@@ -132,12 +133,7 @@ export default function Chat() {
     const meData = meRows?.[0] || null
     setCurrentUserData(meData)
 
-    // Match row via hardened view: no sensitive columns exist here
-    const { data: matchData } = await supabase
-      .from('profiles_public')
-      .select('id, full_name, interests')
-      .eq('id', matchId)
-      .single()
+    const matchData = await loadViewerProfile(matchId)
     setMatchUser(matchData)
 
     // Safety: does a block exist between me and this match (either
@@ -457,7 +453,7 @@ export default function Chat() {
       <div className="chat-header">
         <button className="chat-back" onClick={() => navigate('/messages')}>←</button>
         <div className="chat-match-info">
-          <h3 className="chat-match-name">{matchUser?.full_name || 'Your Match'}</h3>
+          <h3 className="chat-match-name">{matchUser?.first_name || 'Your Match'}</h3>
           <p className="chat-match-sub">
             {s2Progress ? `${s2Progress.questions_discussed || 0}/20 questions` : 'Guided conversation'}
           </p>
@@ -492,7 +488,7 @@ export default function Chat() {
           <p>Unlocked with a one-time payment.</p>
           <div className="contact-grid">
             <div className="contact-person">
-              <p className="contact-name">{matchUser.full_name}</p>
+              <p className="contact-name">{matchUser.first_name}</p>
               {matchContact.phone && <p>Phone · {matchContact.phone}</p>}
               {matchContact.whatsapp_number && <p>WhatsApp · {matchContact.whatsapp_number}</p>}
               {matchContact.email && <p>Email · {matchContact.email}</p>}
@@ -531,7 +527,7 @@ export default function Chat() {
           className="chat-connect-cta"
           onClick={() => navigate(`/match/${matchId}`)}
         >
-          Connect with {matchUser.full_name.split(' ')[0]} →
+          Connect with {matchUser.first_name} →
         </button>
       )}
 
