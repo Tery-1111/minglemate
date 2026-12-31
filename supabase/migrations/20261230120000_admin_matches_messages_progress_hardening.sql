@@ -402,6 +402,7 @@ create policy "messages_insert_own_sender"
   to authenticated
   with check (
     sender_id = auth.uid()
+    and is_bot = true
     and public.users_are_paired(auth.uid(), recipient_id)
     and not exists (
       select 1 from public.user_blocks ub

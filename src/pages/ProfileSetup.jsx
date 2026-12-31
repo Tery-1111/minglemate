@@ -11,6 +11,11 @@ export default function ProfileSetup({ mode = 'basics' }) {
   const navigate = useNavigate()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  // Prefill comes from my_profile(). A failed read must block saving:
+  // contact columns are not selectable on public.users, so a blank form
+  // would write null over handles the user already stored.
+  const [prefillReady, setPrefillReady] = useState(false)
+  const [prefillFailed, setPrefillFailed] = useState(false)
   const [campus, setCampus] = useState(null)
   const [campusChecked, setCampusChecked] = useState(false)
   // emailDomain is tracked next to campusChecked: the campus row is
@@ -41,22 +46,27 @@ export default function ProfileSetup({ mode = 'basics' }) {
         return
       }
 
-      // Prefill from whatever this user already saved, so returning to a
-      // step (or arriving from the onboarding overview) never wipes input.
-      // A failed read is not fatal: the form just stays blank.
-      const columns = isContact
-        ? 'bio, phone, whatsapp_number, display_phone, social_instagram, social_x, social_tiktok'
-        : 'full_name, age, gender, residence_type'
-      const { data: row } = await supabase
-        .from('users')
-        .select(columns)
-        .eq('id', session.user.id)
-        .maybeSingle()
+      // Prefill from my_profile(), which returns only the caller's own
+      // row, including private contact columns. Direct SELECT of phone,
+      // whatsapp_number, display_phone and social_* from public.users
+      // fails because authenticated has no SELECT grant on those columns.
+      const { data: rows, error: profileError } = await supabase.rpc('my_profile')
       if (!alive) return
+      if (profileError) {
+        setPrefillFailed(true)
+        setPrefillReady(false)
+        setError('Could not load your saved profile. Refresh and try again so existing details are not overwritten.')
+        setCampusChecked(true)
+        return
+      }
+      const row = Array.isArray(rows) ? rows[0] : rows
       if (row) {
+        const keys = isContact
+          ? ['bio', 'phone', 'whatsapp_number', 'display_phone', 'social_instagram', 'social_x', 'social_tiktok']
+          : ['full_name', 'age', 'gender', 'residence_type']
         setForm(prev => {
           const next = { ...prev }
-          for (const key of Object.keys(row)) {
+          for (const key of keys) {
             const value = row[key]
             if (value !== null && value !== undefined && value !== '') {
               next[key] = String(value)
@@ -65,6 +75,8 @@ export default function ProfileSetup({ mode = 'basics' }) {
           return next
         })
       }
+      setPrefillFailed(false)
+      setPrefillReady(true)
 
       const email = session.user.email || ''
       const domain = email.split('@')[1] || ''
@@ -96,6 +108,10 @@ export default function ProfileSetup({ mode = 'basics' }) {
   }
 
   async function handleSubmitBasics() {
+    if (prefillFailed || !prefillReady) {
+      setError('Could not load your saved profile. Refresh and try again so existing details are not overwritten.')
+      return
+    }
     if (!form.full_name.trim() || !form.age || !form.gender || !form.residence_type) {
       setError('Please fill in all required fields.')
       return
@@ -146,6 +162,10 @@ export default function ProfileSetup({ mode = 'basics' }) {
   }
 
   async function handleSubmitContact() {
+    if (prefillFailed || !prefillReady) {
+      setError('Could not load your saved profile. Refresh and try again so existing details are not overwritten.')
+      return
+    }
     if (!form.bio.trim()) {
       setError('Please fill in all required fields.')
       return
@@ -351,7 +371,7 @@ export default function ProfileSetup({ mode = 'basics' }) {
         <button
           className="profile-btn"
           onClick={isContact ? handleSubmitContact : handleSubmitBasics}
-          disabled={loading || (!isContact && campusChecked && !campus)}
+          disabled={loading || prefillFailed || !prefillReady || (!isContact && campusChecked && !campus)}
         >
           {loading ? 'Saving...' : 'Continue'}
         </button>
