@@ -3,6 +3,7 @@ import { useEffect, useState, lazy, Suspense } from 'react'
 import { supabase } from './supabaseClient'
 import { applySeo, applySiteJsonLd, applyWebAppJsonLd, ROUTE_SEO } from './seo'
 import MaintenanceBanner from './components/MaintenanceBanner'
+import { ANNOUNCEMENT_COPY } from './lib/questionnaire'
 import AuthGuard from './components/AuthGuard'
 import MainTabsLayout from './components/MainTabsLayout'
 import Landing from './pages/Landing'
@@ -74,6 +75,7 @@ function App() {
   // is non-empty, a dismissible banner shows app-wide. Empty (the
   // default) renders nothing.
   const [maintenanceMessage, setMaintenanceMessage] = useState('')
+  const [announcement, setAnnouncement] = useState('')
 
   useEffect(() => {
     let active = true
@@ -85,6 +87,10 @@ function App() {
       .then(({ data }) => {
         if (active && data?.maintenance_message) setMaintenanceMessage(data.maintenance_message)
       })
+    supabase.rpc('public_active_announcement').then(({ data }) => {
+      const copy = data?.template_key ? ANNOUNCEMENT_COPY[data.template_key] : ''
+      if (active && copy) setAnnouncement(copy)
+    })
     return () => { active = false }
   }, [])
 
@@ -93,6 +99,9 @@ function App() {
       <SeoManager />
       {maintenanceMessage && (
         <MaintenanceBanner message={maintenanceMessage} onDismiss={() => setMaintenanceMessage('')} />
+      )}
+      {announcement && (
+        <MaintenanceBanner message={announcement} onDismiss={() => setAnnouncement('')} />
       )}
       <Routes>
         <Route path='/' element={<Landing />} />

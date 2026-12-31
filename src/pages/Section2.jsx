@@ -6,7 +6,8 @@ import './Section2.css'
 
 // Authoritative question bank — the single source of truth for both
 // the standalone questionnaire and the partner answer presentation.
-import { section2Questions } from '../data/section2Questions'
+import { section2Questions as SECTION2_FALLBACK } from '../data/section2Questions'
+import { loadQuestionnaire } from '../lib/questionnaire'
 
 // Returns the 0-based index of the first question (1-based numbers 1..total)
 // that is not in the answered set, or -1 when every question is answered.
@@ -31,6 +32,7 @@ export default function Section2() {
   const [saving, setSaving] = useState(false)
   const [saveState, setSaveState] = useState('idle') // idle | saving | saved | error
   const [userId, setUserId] = useState(null)
+  const [section2Questions, setSection2Questions] = useState(SECTION2_FALLBACK)
 
   useEffect(() => {
     checkAccess()
@@ -44,6 +46,8 @@ export default function Section2() {
       return
     }
     setUserId(session.user.id)
+    const loadedQuestions = await loadQuestionnaire('section2')
+    setSection2Questions(loadedQuestions)
 
     // Load existing answers from the database
     const { data: existing } = await supabase

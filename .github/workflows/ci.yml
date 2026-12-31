@@ -130,3 +130,6 @@ jobs:
 
       - name: Admin phase 4 payment tests
         run: npm run test:admin-phase4
+
+      - name: Admin phase 5 content tests
+        run: npm run test:admin-phase5
