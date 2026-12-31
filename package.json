@@ -27,7 +27,7 @@
     "test:relationship-visibility": "node scripts/test-relationship-visibility.mjs",
     "test:security-fixes": "node scripts/test-security-h1-h2-m4-h7.mjs",
     "test:campus-server-side": "node scripts/test-campus-server-side.mjs",
-    "test:audit-partial": "node scripts/test-audit-partial-controls.mjs",
+    "test:audit-partial": "node scripts/test-audit-partial-controls.mjs && node scripts/test-audit-partial-behavior.mjs",
     "test:rls-audit": "node scripts/test-rls-audit-ci.mjs",
     "test:exif-strip": "node scripts/test-exif-strip.mjs",
     "test:security-audit-items": "node scripts/test-security-audit-items.mjs",

@@ -100,6 +100,54 @@ const participant = await db.query(`select id from public.messages`)
 check('a participant can read their own message', participant.rows.length === 1, JSON.stringify(participant.rows))
 await db.exec('reset role')
 
+await db.exec(`
+  create table public.users (id uuid primary key, full_name text);
+  alter table public.users enable row level security;
+  create policy "Users can read own profile" on public.users
+    for select to authenticated using (auth.uid() = id);
+  grant select on public.users to authenticated;
+  insert into public.users (id, full_name) values
+    ('aaaaaaaa-0000-4000-8000-000000000001', 'Owner'),
+    ('bbbbbbbb-0000-4000-8000-000000000002', 'Other');
+  create schema storage;
+  create table storage.objects (id uuid primary key, bucket_id text, name text);
+  alter table storage.objects enable row level security;
+  create policy "user_photos_owner_select" on storage.objects
+    for select to authenticated
+    using (bucket_id = 'user-photos' and split_part(name, '/', 1) = auth.uid()::text);
+  create policy "user_photos_owner_delete" on storage.objects
+    for delete to authenticated
+    using (bucket_id = 'user-photos' and split_part(name, '/', 1) = auth.uid()::text);
+  grant usage on schema storage to authenticated;
+  grant select, delete on storage.objects to authenticated;
+  insert into storage.objects (id, bucket_id, name) values
+    ('11111111-0000-4000-8000-000000000011', 'user-photos', 'aaaaaaaa-0000-4000-8000-000000000001/facial.jpg'),
+    ('11111111-0000-4000-8000-000000000012', 'user-photos', 'bbbbbbbb-0000-4000-8000-000000000002/facial.jpg');
+`)
+await db.exec('set role authenticated')
+await db.query(`select set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-4000-8000-000000000001', false)`)
+const otherProfile = await db.query(`select id from public.users where id = 'bbbbbbbb-0000-4000-8000-000000000002'`)
+check('a user cannot read another users row', otherProfile.rows.length === 0, JSON.stringify(otherProfile.rows))
+await db.query(`delete from storage.objects where name like 'bbbbbbbb%'`)
+await db.exec('reset role')
+const remaining = await db.query(`select name from storage.objects order by name`)
+check('a user cannot delete another users storage folder', remaining.rows.length === 2, JSON.stringify(remaining.rows))
+
+await db.exec('set role authenticated')
+await db.query(`select set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-4000-8000-000000000001', false)`)
+await db.query(`delete from storage.objects where name like 'aaaaaaaa%'`)
+await db.exec('reset role')
+const afterOwnDelete = await db.query(`select name from storage.objects`)
+check('a user can delete only their own storage folder', afterOwnDelete.rows.length === 1 && afterOwnDelete.rows[0].name.startsWith('bbbbbbbb'), JSON.stringify(afterOwnDelete.rows))
+
+let anonError = null
+try {
+  await db.exec('set role anon')
+  await db.query(`select name from storage.objects`)
+} catch (error) { anonError = error }
+await db.exec('reset role')
+check('a signed-out caller cannot read storage objects', Boolean(anonError), anonError ? '' : 'anon read succeeded')
+
 await db.close()
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

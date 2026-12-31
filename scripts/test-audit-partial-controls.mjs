@@ -52,6 +52,18 @@ check('connection purchase checks pairing', /users_are_paired/.test(pay))
 check('browser client uses the anon key name only', /VITE_SUPABASE_ANON_KEY/.test(client) && !/SERVICE_ROLE/.test(client))
 check('CI workflow permissions are read-only', /permissions:\n  contents: read/.test(ci))
 check('CI runs the partial-control checks', /test:audit-partial/.test(ci))
+check('admin lists request a fixed page size', /const PAGE_SIZE = 25/.test(read('src/pages/Admin.jsx')) && /p_limit: PAGE_SIZE/.test(read('src/pages/Admin.jsx')))
+check('user-facing Edge Functions verify the bearer token',
+  /auth\.getUser\(token\)/.test(read('supabase/functions/initiate-payment/index.ts'))
+  && /auth\.getUser\(token\)/.test(read('supabase/functions/send-notification/index.ts'))
+  && /auth\.getUser\(token\)/.test(read('supabase/functions/request-account-deletion/index.ts')))
+check('payment logs do not print phone, email, or bearer tokens', (() => {
+  const files = ['supabase/functions/initiate-payment/index.ts', 'supabase/functions/payment-callback/index.ts']
+  return files.every((file) => {
+    const text = read(file)
+    return ![...text.matchAll(/console\.(?:log|error|warn)\(([\s\S]*?)\)/g)].some((match) => /phone|email|password|Authorization|Bearer /.test(match[1]))
+  })
+})())
 
 const functionDir = 'supabase/functions'
 const allowedHosts = [
