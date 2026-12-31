@@ -187,3 +187,6 @@ jobs:
 
       - name: Denial logging and HTTP method tests
         run: npm run test:denials-methods
+
+      - name: Edge Function timeout tests
+        run: npm run test:edge-timeouts

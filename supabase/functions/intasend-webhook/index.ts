@@ -7,6 +7,8 @@ import {
 } from './verify.js'
 import { readBodyText } from '../_shared/readBody.ts'
 import { logDenial } from '../_shared/securityEvent.ts'
+import { reportException } from '../_shared/sentry.ts'
+import { reportException } from '../_shared/sentry.ts'
 
 // IntaSend collection webhook. Production previously ran a deployed-only
 // function that trusted the caller and unlocked Section 2 from api_ref.
@@ -69,6 +71,7 @@ async function lookupInvoice(invoiceId: string) {
   if (!secret) throw new Error('INTASEND_SECRET_KEY is not configured')
   const base = intasendApiBase(Deno.env.get('INTASEND_ENV') || 'sandbox')
   const response = await fetch(`${base}/api/v1/payment/status/`, {
+    signal: AbortSignal.timeout(10000),
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -186,6 +189,7 @@ serve(async (req) => {
     return json(req, 200, { status: 'processed' })
   } catch (error) {
     console.error('intasend-webhook failed', error)
+    await reportException('intasend-webhook', error)
     return json(req, 500, { error: 'Webhook processing failed' })
   }
 })

@@ -1,5 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { reportException } from '../_shared/sentry.ts'
 import {
   buildTransactionStatusQuery,
   classifyPayment,
@@ -220,7 +221,7 @@ async function darajaToken(): Promise<string | null> {
   try {
     const res = await fetch(
       `${MPESA_ENV}/oauth/v1/generate?grant_type=client_credentials`,
-      { headers: { Authorization: `Basic ${btoa(`${key}:${secret}`)}` } }
+      { headers: { Authorization: `Basic ${btoa(`${key}:${secret}`)}` }, signal: AbortSignal.timeout(10000) }
     )
     const data = await res.json()
     return data?.access_token || null
@@ -319,6 +320,7 @@ async function enqueueStatusCheck(supabase: any, intent: IntentRow, receipt: str
       remark: `minglemate ${intent.id}`
     })
     const res = await fetch(`${MPESA_ENV}/mpesa/transactionstatus/v1/query`, {
+      signal: AbortSignal.timeout(10000),
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -1118,6 +1120,7 @@ serve(async (req) => {
     return ok()
   } catch (error) {
     console.error('Callback error:', error)
+    await reportException('payment-callback', error)
     return retry()
   }
 })

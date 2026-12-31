@@ -2,6 +2,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { readBodyText } from '../_shared/readBody.ts'
 import { logDenial } from '../_shared/securityEvent.ts'
+import { reportException } from '../_shared/sentry.ts'
 
 // M7: restrict browser callers to our own origins.
 const ALLOWED_ORIGINS = [
@@ -154,6 +155,7 @@ serve(async (req) => {
     }
 
     const response = await fetch('https://onesignal.com/api/v1/notifications', {
+      signal: AbortSignal.timeout(10000),
       method: 'POST',
       headers: {
         'Authorization': `Basic ${Deno.env.get('ONESIGNAL_API_KEY')}`,
@@ -175,6 +177,7 @@ serve(async (req) => {
 
   } catch (error) {
     console.error('send-notification failed', error)
+    await reportException('send-notification', error)
     return new Response(JSON.stringify({ error: 'Something went wrong. Please try again.' }), {
       headers: { ...corsFor(req), 'Content-Type': 'application/json' },
       status: 500
