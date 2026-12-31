@@ -124,3 +124,6 @@ jobs:
 
       - name: Admin phase 2 moderation tests
         run: npm run test:admin-phase2
+
+      - name: Admin phase 3 dashboard tests
+        run: npm run test:admin-phase3

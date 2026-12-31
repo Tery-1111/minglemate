@@ -42,7 +42,8 @@ export default function Admin() {
   const [actionErr, setActionErr] = useState({})
   const [triggering, setTriggering] = useState(null)
   const [matchResult, setMatchResult] = useState({})
-  const [activeTab, setActiveTab] = useState('users')
+  const [activeTab, setActiveTab] = useState('dashboard')
+  const [dashboard, setDashboard] = useState(null)
   const [auditLog, setAuditLog] = useState({ total: 0, rows: [], denied: [] })
   const [roles, setRoles] = useState([])
   const [roleForm, setRoleForm] = useState({ userId: '', role: 'support', reason: '' })
@@ -224,6 +225,9 @@ export default function Admin() {
       ])
       setStats(data.stats || {})
     }
+    const { data: dash, error: dashError } = await supabase.rpc('admin_dashboard_metrics')
+    if (dashError) setError(dashError.message)
+    else if (dash) setDashboard(dash)
     setLoading(false)
   }
 
@@ -483,6 +487,7 @@ export default function Admin() {
       </div>
 
       <div className="admin-tabs">
+        <button className={`admin-tab ${activeTab === 'dashboard' ? 'active' : ''}`} onClick={() => setActiveTab('dashboard')}>Dashboard</button>
         {adminRole === 'super_admin' && (
           <button className={`admin-tab ${activeTab === 'campuses' ? 'active' : ''}`} onClick={() => setActiveTab('campuses')}>Campuses</button>
         )}
@@ -773,6 +778,45 @@ export default function Admin() {
             <span className="admin-dim">Page {matchPage + 1} / {totalPages}</span>
             <button className="admin-btn" disabled={matchPage + 1 >= totalPages} onClick={() => changeMatchPage(matchPage + 1)}>Next →</button>
           </div>
+        </div>
+      )}
+
+      {activeTab === 'dashboard' && (
+        <div className="admin-section">
+          <h2>Dashboard</h2>
+          <div className="stats-grid">
+            <div className="stat-card"><h3>{dashboard?.users?.active ?? 0}</h3><p>Active (30 days)</p></div>
+            <div className="stat-card"><h3>{dashboard?.users?.inactive ?? 0}</h3><p>Inactive</p></div>
+            <div className="stat-card"><h3>{dashboard?.users?.paused ?? 0}</h3><p>Paused</p></div>
+            <div className="stat-card"><h3>{dashboard?.users?.suspended ?? 0}</h3><p>Suspended</p></div>
+            <div className="stat-card"><h3>{dashboard?.users?.pendingDeletion ?? 0}</h3><p>Pending deletion</p></div>
+            <div className="stat-card"><h3>{dashboard?.trials?.activeTrials ?? 0}</h3><p>Active trials</p></div>
+            <div className="stat-card"><h3>{dashboard?.trials?.unlocks ?? 0}</h3><p>Section 2 unlocks</p></div>
+            <div className="stat-card"><h3>{dashboard?.revenue?.dedupedTotal ?? 0}</h3><p>Deduped revenue (KES)</p></div>
+            <div className="stat-card"><h3>{dashboard?.reports?.open ?? 0}</h3><p>Open reports</p></div>
+            <div className="stat-card"><h3>{dashboard?.reports?.distinctReported ?? 0}</h3><p>Reported users</p></div>
+          </div>
+          <h3>Registrations (30 days)</h3>
+          <div className="admin-bars" aria-label="Registrations over the last 30 days">
+            {(dashboard?.registrations || []).map(row => {
+              const max = Math.max(1, ...(dashboard?.registrations || []).map(r => r.count || 0))
+              return (
+                <div key={row.day} className="admin-bar" title={`${row.day}: ${row.count}`}>
+                  <span style={{ height: `${Math.round(((row.count || 0) / max) * 100)}%` }} />
+                </div>
+              )
+            })}
+          </div>
+          <h3>System health</h3>
+          <p className="admin-dim">Weekly signups: {dashboard?.health?.metrics?.new_signups_weekly ?? '—'}</p>
+          <p className="admin-dim">Open alerts: {(dashboard?.health?.openAlerts || []).length}</p>
+          {(dashboard?.health?.openAlerts || []).map(alert => (
+            <p key={alert.id} className="admin-dim">{alert.severity} · {alert.alert_type}</p>
+          ))}
+          <p className="admin-dim">Cron jobs: {(dashboard?.health?.cron || []).length}</p>
+          {(dashboard?.health?.cron || []).map(job => (
+            <p key={job.jobid} className="admin-dim">{job.jobname || job.jobid} · {job.schedule} · {job.active ? 'active' : 'paused'}</p>
+          ))}
         </div>
       )}
 
