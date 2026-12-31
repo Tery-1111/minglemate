@@ -8,7 +8,7 @@ import { resizeImage } from '../utils/imageResize';
 // 2) Full-body photo (opened match screen). No extra slots.
 const SLOTS = [
   { key: 'facial', label: 'Facial photo', hint: 'Face photo — used on cards', type: 'facial' },
-  { key: 'full_body', label: 'Full-body photo', hint: 'Shown when someone opens your match', type: 'full_body' },
+  { key: 'full_body', label: 'Full-body photo', hint: 'Shown on the Section 2 comparison', type: 'full_body' },
 ];
 
 // M1: read the file's leading bytes to confirm the declared type.

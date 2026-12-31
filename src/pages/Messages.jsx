@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { signPhotoUrls } from '../lib/photoUrls'
+import { loadViewerProfiles } from '../lib/viewerProfile'
 import BottomNav from '../components/BottomNav'
 import TopBadge from '../components/TopBadge'
 import './Messages.css'
@@ -118,10 +119,7 @@ export default function Messages() {
 
     // 3) Hydrate: profile + face photo + last message in one pass.
     const ids = pairs.map(p => p.id)
-    const { data: profiles } = await supabase
-      .from('profiles_public')
-      .select('id, full_name, age')
-      .in('id', ids)
+    const profiles = await loadViewerProfiles(ids)
     const { data: photos } = await supabase
       .from('photos')
       .select('user_id, photo_url')
@@ -165,7 +163,7 @@ export default function Messages() {
 
     const hydrated = pairs.map(p => ({
       ...p,
-      profile: (profiles || []).find(x => x.id === p.id) || { id: p.id, full_name: 'Student', age: null },
+      profile: (profiles || []).find(x => x.id === p.id) || { id: p.id, first_name: 'Student', age: null },
       photo: photoMap[p.id] || null,
       last: lastMap[p.id] || null
     }))
@@ -236,7 +234,7 @@ export default function Messages() {
             onClick={() => navigate(`/chat/${item.id}`)}
           >
             {item.photo ? (
-              <img src={item.photo} alt={item.profile.full_name} className="message-avatar" />
+              <img src={item.photo} alt={item.profile.first_name} className="message-avatar" />
             ) : (
               <div className="message-avatar message-avatar-empty" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
@@ -247,7 +245,7 @@ export default function Messages() {
             )}
             <div className="message-row-main">
               <div className="message-row-top">
-                <span className="message-name">{item.profile.full_name}</span>
+                <span className="message-name">{item.profile.first_name}</span>
                 <span className="message-time">
                   {item.last?.sent_at
                     ? new Date(item.last.sent_at).toLocaleDateString([], { month: 'short', day: 'numeric' })

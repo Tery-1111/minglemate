@@ -133,3 +133,6 @@ jobs:
 
       - name: Admin phase 5 content tests
         run: npm run test:admin-phase5
+
+      - name: Relationship visibility tests
+        run: npm run test:relationship-visibility

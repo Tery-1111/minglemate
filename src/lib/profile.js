@@ -29,6 +29,20 @@ export const LOOKING_FOR_OPTIONS = [
   { value: 'new_friends', label: 'New friends' },
 ]
 
+// Mirrors public.profile_text_violation. The database is the authority.
+export function profileTextHasContact(text) {
+  const t = String(text ?? '')
+  if (!t.trim()) return false
+  if (/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(t)) return true
+  if (/(https?:\/\/|www\.)/i.test(t)) return true
+  if (/(^|[^A-Za-z0-9])[A-Za-z0-9-]+\.(com|net|org|app|io|co\.ke|co|ke|me|info|xyz)([^A-Za-z0-9]|$)/i.test(t)) return true
+  if (/@[A-Za-z0-9._]{2,}/.test(t)) return true
+  if (/(whats?app|instagram|snapchat|tiktok|telegram|t\.me\/)/i.test(t)) return true
+  if (/(^|[^A-Za-z])(ig|snap)([^A-Za-z]|$)/i.test(t)) return true
+  const digits = t.replace(/[^0-9]/g, '')
+  return /(254|0)?7[0-9]{8}/.test(digits) || digits.length >= 9
+}
+
 // Validate profile edit payload. Returns { ok, error, value }.
 // Trims strings; enforces the same limits the DB constraints do.
 export function validateProfileEdits({ bio, prompts, looking_for, interests }) {
@@ -38,6 +52,9 @@ export function validateProfileEdits({ bio, prompts, looking_for, interests }) {
     const b = String(bio ?? '')
     if (b.length > BIO_MAX) {
       return { ok: false, error: `Bio must be ${BIO_MAX} characters or fewer.` }
+    }
+    if (profileTextHasContact(b)) {
+      return { ok: false, error: 'Bio cannot include contact details, links, or handles.' }
     }
     value.bio = b
   }
@@ -62,6 +79,9 @@ export function validateProfileEdits({ bio, prompts, looking_for, interests }) {
       if (answer.length === 0) continue // skip empties
       if (answer.length > PROMPT_ANSWER_MAX) {
         return { ok: false, error: `Prompt answers must be ${PROMPT_ANSWER_MAX} characters or fewer.` }
+      }
+      if (profileTextHasContact(answer)) {
+        return { ok: false, error: 'Prompt answers cannot include contact details, links, or handles.' }
       }
       cleaned.push({ id: entry.id, question: entry.question, answer })
     }

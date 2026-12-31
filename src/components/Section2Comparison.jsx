@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { supabase } from '../supabaseClient'
+import { signPhotoUrl } from '../lib/photoUrls'
 import { section2Questions } from '../data/section2Questions'
 import './Section2Comparison.css'
 
@@ -26,6 +27,7 @@ export default function Section2Comparison({ partnerId, myId, partnerName }) {
   const [mine, setMine] = useState({})
   const [theirs, setTheirs] = useState({})
   const [filter, setFilter] = useState('all')
+  const [bodyPhoto, setBodyPhoto] = useState(null)
   const chatRef = useRef(null)
   const [pageWidth, setPageWidth] = useState(null)
 
@@ -40,6 +42,14 @@ export default function Section2Comparison({ partnerId, myId, partnerName }) {
       setLoading(true)
       setError(false)
       try {
+        const { data: bodyRows } = await supabase
+          .from('photos')
+          .select('photo_url')
+          .eq('user_id', partnerId)
+          .eq('photo_type', 'full_body')
+          .limit(1)
+        const signedBody = await signPhotoUrl(bodyRows?.[0]?.photo_url)
+        if (!cancelled) setBodyPhoto(signedBody)
         const { data, error: loadError } = await supabase
           .from('section2_responses')
           .select('user_id, question_number, answer_text')
@@ -162,7 +172,11 @@ export default function Section2Comparison({ partnerId, myId, partnerName }) {
       aria-label="Section 2 answer comparison"
       style={pageWidth ? { '--s2c-vw': `${pageWidth}px` } : undefined}
     >
-      <div className="s2c-bg" aria-hidden="true" />
+      <div
+        className="s2c-bg"
+        aria-hidden="true"
+        style={bodyPhoto ? { backgroundImage: `linear-gradient(180deg, rgba(8, 7, 10, .68) 0%, rgba(8, 7, 10, .54) 28%, rgba(8, 7, 10, .76) 62%, rgba(8, 7, 10, .94) 100%), linear-gradient(90deg, rgba(8, 7, 10, .26), rgba(8, 7, 10, .05) 50%, rgba(8, 7, 10, .26)), url('${bodyPhoto}')` } : undefined}
+      />
       <div className="s2c-inner">
         <header className="s2c-title-block">
           <h2 className="s2c-title">You &amp; {name}</h2>

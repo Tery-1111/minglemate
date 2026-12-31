@@ -190,7 +190,7 @@ export default function Discover() {
             >
               <FadeImage
                 src={photos[c.id]}
-                alt={c.full_name}
+                alt={c.first_name}
                 className="discover-photo-wrap"
                 imgClassName="discover-photo"
                 loading="lazy"
@@ -203,7 +203,7 @@ export default function Discover() {
                       <span className="discover-fc-hint">Force Connect</span>
                     )}
                     <div className="discover-scrim">
-                      <span className="discover-name">{c.full_name}</span>
+                      <span className="discover-name">{c.first_name}</span>
                       <span className="discover-age">{c.age}</span>
                     </div>
                   </>
@@ -233,7 +233,7 @@ export default function Discover() {
         <div className="discover-actionbar rise-in">
           <div className="discover-actionbar-info">
             <div className="discover-actionbar-title">
-              Connect with {selected.full_name} now
+              Connect with {selected.first_name} now
             </div>
             <div className="discover-actionbar-sub">
               KSh 80 · they'll be notified and can't decline

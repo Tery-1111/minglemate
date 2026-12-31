@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { signPhotoUrl } from '../lib/photoUrls'
+import { loadViewerProfile } from '../lib/viewerProfile'
 import './Payment.css'
 
 // CONNECT PAYMENT: one screen serving every paid action. The
@@ -124,12 +125,8 @@ export default function Payment() {
       // TRUST: show who this payment is about (Connect / Force Connect).
       // Photo is best-effort — RLS may hide it, the name is what matters.
       if (recipientId) {
-        const { data: person } = await supabase
-          .from('users')
-          .select('full_name')
-          .eq('id', recipientId)
-          .maybeSingle()
-        if (person?.full_name) {
+        const person = await loadViewerProfile(recipientId)
+        if (person?.first_name) {
           const { data: photo } = await supabase
             .from('photos')
             .select('photo_url')
@@ -138,7 +135,7 @@ export default function Payment() {
             .limit(1)
             .maybeSingle()
           if (!cancelled) {
-            setRecipient({ name: person.full_name, photo: await signPhotoUrl(photo?.photo_url) })
+            setRecipient({ name: person.first_name, photo: await signPhotoUrl(photo?.photo_url) })
           }
         }
       }

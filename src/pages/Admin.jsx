@@ -66,6 +66,8 @@ export default function Admin() {
   const [userQ, setUserQ] = useState('')
   const [userFilters, setUserFilters] = useState({ q: '', status: 'all', sort: 'created', asc: false, page: 0 })
   const [userList, setUserList] = useState({ total: 0, users: [] })
+  const [flaggedProfiles, setFlaggedProfiles] = useState([])
+  const [bioReason, setBioReason] = useState('')
   const [usersLoading, setUsersLoading] = useState(false)
 
   // User detail
@@ -317,7 +319,10 @@ export default function Admin() {
 
   async function refreshAll() {
     await loadData()
-    if (activeTab === 'users') await loadUsers(userFilters)
+    if (activeTab === 'users') {
+      await loadUsers(userFilters)
+      if (adminRole === 'super_admin') await loadFlaggedProfiles()
+    }
     if (activeTab === 'matches') await loadMatches(matchFilter, matchPage)
     if (activeTab === 'reports') await loadReports()
   }
@@ -428,6 +433,20 @@ export default function Admin() {
     setDetailReason('')
     await fetchDetail(BASE_CATEGORIES, null, u.id)
     await loadTimeline(u.id)
+  }
+
+  async function loadFlaggedProfiles() {
+    const { data } = await supabase.rpc('admin_flagged_profile_text')
+    setFlaggedProfiles(Array.isArray(data) ? data : [])
+  }
+
+  async function clearProfileFlag(userId) {
+    const { error: rpcError } = await supabase.rpc('admin_clear_profile_text_flag', {
+      p_user_id: userId,
+      p_reason: bioReason || 'cleared after review',
+    })
+    if (rpcError) setDetailErr(rpcError.message)
+    else await loadFlaggedProfiles()
   }
 
   async function fetchDetail(categories, reason, userId = detailUserId) {
@@ -575,7 +594,7 @@ export default function Admin() {
         {adminRole === 'super_admin' && (
           <button className={`admin-tab ${activeTab === 'campuses' ? 'active' : ''}`} onClick={() => setActiveTab('campuses')}>Campuses</button>
         )}
-        <button className={`admin-tab ${activeTab === 'users' ? 'active' : ''}`} onClick={() => setActiveTab('users')}>Users</button>
+        <button className={`admin-tab ${activeTab === 'users' ? 'active' : ''}`} onClick={() => { setActiveTab('users'); if (adminRole === 'super_admin') loadFlaggedProfiles() }}>Users</button>
         <button className={`admin-tab ${activeTab === 'matches' ? 'active' : ''}`} onClick={() => setActiveTab('matches')}>Matches</button>
         <button className={`admin-tab ${activeTab === 'stats' ? 'active' : ''}`} onClick={() => setActiveTab('stats')}>Stats</button>
         {(adminRole === 'super_admin' || adminRole === 'support') && (
@@ -698,6 +717,14 @@ export default function Admin() {
               <option value="name_desc">Name Z→A</option>
             </select>
           </div>
+          {adminRole === 'super_admin' && flaggedProfiles.length > 0 && (
+            <div className="campus-card">
+              <h3>Flagged bios and prompts</h3>
+              {flaggedProfiles.map(row => (
+                <p key={row.id}>{row.full_name} {row.bio_flagged ? '· bio' : ''} {row.prompts_flagged ? '· prompts' : ''}</p>
+              ))}
+            </div>
+          )}
           {usersLoading && <p className="admin-loading">Loading users…</p>}
           {userList.users.length === 0 && !usersLoading && <p className="admin-empty">No users match.</p>}
           {userList.users.map(u => (
@@ -733,7 +760,25 @@ export default function Admin() {
                       <p>{detail.profile.email}</p>
                       <p>Campus: {detail.profile.campus_name || 'Unaffiliated'}</p>
                       <p>Joined: {new Date(detail.profile.created_at).toLocaleDateString()}</p>
-                      <p className="admin-bio">{detail.profile.bio || 'No bio'}</p>
+                      {adminRole === 'super_admin' && (
+                        <div className="admin-bio">
+                          <input
+                            value={bioReason}
+                            onChange={e => setBioReason(e.target.value)}
+                            placeholder="Reason to view bio and prompts"
+                          />
+                          <button className="admin-btn" onClick={() => fetchDetail(['profile', 'status', 'photos', 'matches', 'bio'], bioReason, detailUserId)}>
+                            View bio and prompts
+                          </button>
+                          {detail.profile.bio && <p>{detail.profile.bio}</p>}
+                          {Array.isArray(detail.profile.profile_prompts) && detail.profile.profile_prompts.map(p => (
+                            <p key={p.id}>{p.question} {p.answer}</p>
+                          ))}
+                          {(detail.profile.bio_flagged || detail.profile.prompts_flagged) && (
+                            <button className="admin-btn" onClick={() => clearProfileFlag(detailUserId)}>Clear text flag</button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   ) : <p className="admin-error">User record not found.</p>}
 
