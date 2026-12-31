@@ -105,10 +105,33 @@ const page = `<!doctype html>
     const bytes = new Uint8Array(await out.arrayBuffer())
     let binary = ''
     for (const b of bytes) binary += String.fromCharCode(b)
+    const wide = document.createElement('canvas')
+    wide.width = 1600
+    wide.height = 400
+    wide.getContext('2d').fillRect(0, 0, 1600, 400)
+    const wideBlob = await new Promise((resolve, reject) => wide.toBlob((b) => b ? resolve(b) : reject(new Error('wide encode failed')), 'image/jpeg', 0.9))
+    const resizedWide = await resizeImage(new File([wideBlob], 'wide.jpg', { type: 'image/jpeg' }), 1200, 0.85)
+    const wideBitmap = await createImageBitmap(resizedWide)
+    const resizedWidth = wideBitmap.width
+    const resizedHeight = wideBitmap.height
+    wideBitmap.close?.()
+    let corruptRejected = false
+    try {
+      await resizeImage(new File([new Uint8Array([1, 2, 3, 4])], 'bad.jpg', { type: 'image/jpeg' }), 1200, 0.85)
+    } catch {
+      corruptRejected = true
+    }
     await fetch('/exif-result', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ inputHasExif, output: btoa(binary) }),
+      body: JSON.stringify({
+        inputHasExif,
+        output: btoa(binary),
+        outputType: out.type,
+        resizedWidth,
+        resizedHeight,
+        corruptRejected,
+      }),
     })
   } catch (error) {
     await fetch('/exif-result', {
@@ -202,3 +225,18 @@ if (hasExifOrGps(output)) {
   process.exit(1)
 }
 console.log('PASS  resized output contains no EXIF or GPS bytes')
+if (parsed.outputType !== 'image/jpeg') {
+  console.error('FAIL  resize output type is not image/jpeg')
+  process.exit(1)
+}
+console.log('PASS  resize output type is image/jpeg')
+if (parsed.resizedWidth !== 1200 || parsed.resizedHeight !== 300) {
+  console.error(`FAIL  1600x400 image was not limited to 1200px, got ${parsed.resizedWidth}x${parsed.resizedHeight}`)
+  process.exit(1)
+}
+console.log('PASS  longest edge is limited to 1200px')
+if (!parsed.corruptRejected) {
+  console.error('FAIL  corrupt image was not rejected')
+  process.exit(1)
+}
+console.log('PASS  corrupt image is rejected')

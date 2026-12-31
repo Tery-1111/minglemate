@@ -532,6 +532,21 @@ for (const [label, mode] of [['a dropped connection', 'lost'], ['an unreadable 5
     })()), 'both unresolved rows may coexist because neither has an identity')
 }
 
+// ------------------------------------ unpaired Connect purchase is refused
+{
+  const db = await seed({ paired: false })
+  const { handler } = await withFunction(db, { mode: 'ack' })
+  const out = await initiate(handler, {
+    phone: '0712345678',
+    purpose: 'connect_tier1',
+    recipientId: SELLER
+  })
+  const intents = await rows(db, 'select id from public.payment_intents')
+  check('46. an unpaired user cannot start a connection purchase',
+    out.status === 400 && intents.length === 0,
+    JSON.stringify({ status: out.status, body: out.json, intents: intents.length }))
+}
+
 // ------------------------------------------------------------------- report
 console.log('\n=========== WP2 PAYMENT INITIATION ===========')
 for (const r of results) {

@@ -52,6 +52,7 @@ export const fakeSupabase = {
       return { data: { subscription: { unsubscribe() { state.listener = null } } } }
     },
     async signOut() { record('signOut', {}); return state.auth.signOut ? state.auth.signOut() : { error: null } },
+    async resetPasswordForEmail(email, options) { record('resetPasswordForEmail', { email, options }); return state.auth.resetPasswordForEmail ? state.auth.resetPasswordForEmail(email, options) : { data: {}, error: null } },
     async updateUser(payload) { record('updateUser', payload); return state.auth.updateUser ? state.auth.updateUser(payload) : { data: {}, error: null } },
   },
   // Edge Function invocation surface (Settings delete-account flow).
@@ -61,6 +62,32 @@ export const fakeSupabase = {
       return state.functions?.invoke
         ? state.functions.invoke(name, options)
         : { data: { success: true, pending: false }, error: null }
+    },
+  },
+  channel() {
+    const chain = {
+      on() { return chain },
+      subscribe() { return chain },
+    }
+    return chain
+  },
+  removeChannel() {},
+  storage: {
+    from() {
+      return {
+        async createSignedUrls(paths, ttl) {
+          record('createSignedUrls', { paths, ttl })
+          if (state.storageError) return { data: null, error: state.storageError }
+          return {
+            data: (paths || []).map((path) => (
+              state.deniedPaths?.includes(path)
+                ? { path, signedUrl: null, error: 'denied' }
+                : { path, signedUrl: `https://signed.example/${path}?ttl=${ttl}`, error: null }
+            )),
+            error: null,
+          }
+        },
+      }
     },
   },
   async rpc(name, params) {
@@ -185,7 +212,7 @@ export function installOtpMocks() {
         const path = fileURLToPath(url)
         let src = readFileSync(path, 'utf8')
         if (src.includes('import.meta.env')) {
-          const envShim = '\nconst __viteEnv = { VITE_SUPABASE_URL: "mem://otp-test", VITE_SUPABASE_ANON_KEY: "test-anon", MODE: "test", VITE_POSTHOG_KEY: "", VITE_VERCEL_ENV: "test", VITE_TURNSTILE_SITE_KEY: "" };\n'
+          const envShim = '\nconst __viteEnv = { VITE_SUPABASE_URL: "mem://otp-test", VITE_SUPABASE_ANON_KEY: "test-anon", MODE: "test", VITE_POSTHOG_KEY: "", VITE_VERCEL_ENV: "test", VITE_TURNSTILE_SITE_KEY: "", VITE_SENTRY_DSN: "https://example.ingest.sentry.io/1" };\n'
           src = envShim + src.replace(/import\.meta\.env/g, '__viteEnv')
         }
         let code = src

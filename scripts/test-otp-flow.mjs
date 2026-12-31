@@ -62,6 +62,9 @@ const { default: Signup } = await import('../src/pages/Signup.jsx')
 const { default: Login } = await import('../src/pages/Login.jsx')
 const { default: VerifyCode } = await import('../src/pages/VerifyCode.jsx')
 const { default: AuthGuard } = await import('../src/components/AuthGuard.jsx')
+const { default: ForgotPassword } = await import('../src/pages/ForgotPassword.jsx')
+const { default: Settings } = await import('../src/pages/Settings.jsx')
+const { default: Home } = await import('../src/pages/Home.jsx')
 
 // Let pending promises, microtasks and one macrotask tick resolve inside act.
 async function settle() {
@@ -112,7 +115,10 @@ async function render(element, { route = '/', at } = {}) {
           React.createElement(Route, { path: '/home', element }),
           React.createElement(Route, { path: '/verify-code', element: atEl || STABLE }),
           React.createElement(Route, { path: '/profile-setup', element: STABLE }),
-          React.createElement(Route, { path: '/login', element: STABLE }),
+          React.createElement(Route, { path: '/login', element: route === '/login' ? element : STABLE }),
+          React.createElement(Route, { path: '/forgot-password', element: route === '/forgot-password' ? element : STABLE }),
+          React.createElement(Route, { path: '/settings', element: route === '/settings' ? element : STABLE }),
+          React.createElement(Route, { path: '/home', element: route === '/home' ? element : STABLE }),
           React.createElement(Route, { path: '*', element: STABLE })
         )
       )
@@ -357,6 +363,89 @@ await run('OTP-10', 'A resend issues a new request and starts the cooldown', asy
   assert.equal(calls[0].args.email, 'student@university.ac.ke')
   // After a successful resend the button enters a 60s cooldown.
   assert.ok(/Resend in \d+s/.test(view.text()), 'cooldown countdown is displayed after a successful resend')
+})
+
+// OTP-13 — Signed-out verify does not create a session.
+await run('OTP-13', 'A signed-out code check does not authenticate', async () => {
+  getState().auth.verifyOtp = async () => ({ data: { user: null, session: null }, error: { message: 'invalid' } })
+  getState().user = null
+  const view = await renderWithState(React.createElement(VerifyCode), { route: '/verify-code', state: { email: 'student@university.ac.ke' } })
+  assert.equal(getState().user, null, 'no session is stored before verification')
+  assert.ok(/Check your email/.test(view.text()), 'the code screen stays signed out')
+})
+
+// OTP-14 — Login shows the same generic message for unknown and wrong-password accounts.
+await run('OTP-14', 'Login uses one generic message for known and unknown accounts', async () => {
+  const messages = []
+  for (const code of ['invalid_credentials', 'user_not_found']) {
+    getState().auth.signInWithPassword = async () => ({ data: {}, error: { message: code, code } })
+    const view = await render(React.createElement(Login), { route: '/login' })
+    const inputs = globalThis.document.querySelectorAll('input')
+    await typeInto(inputs[0], 'student@university.ac.ke')
+    await typeInto(inputs[1], 'password123')
+    await submitForm(globalThis.document.querySelector('form'))
+    messages.push(view.text())
+  }
+  assert.ok(messages.every((text) => /Email or password is incorrect/.test(text)), 'both failures use the generic login message')
+  assert.equal(messages[0].includes('user_not_found'), false)
+})
+
+// OTP-15 — Password reset uses the app redirect and a generic failure message.
+await run('OTP-15', 'Password reset sends the reset-password redirect and hides provider errors', async () => {
+  getState().auth.resetPasswordForEmail = async () => ({ data: {}, error: { message: 'user not found' } })
+  const view = await render(React.createElement(ForgotPassword), { route: '/forgot-password' })
+  await typeInto(globalThis.document.querySelector('input[type="email"]'), 'student@university.ac.ke')
+  await submitForm(globalThis.document.querySelector('form'))
+  const call = callsTo('resetPasswordForEmail')[0]
+  assert.ok(call, 'reset was requested')
+  assert.equal(call.args.options.redirectTo.endsWith('/reset-password'), true)
+  assert.ok(/Couldn't send a reset email/.test(view.text()), 'reset failure is generic')
+  assert.equal(/user not found/.test(view.text()), false)
+})
+
+// OTP-16 — Settings logout calls signOut.
+await run('OTP-16', 'Settings logout signs the current session out', async () => {
+  getState().user = { id: 'u1', email: 's@u.ac.ke', email_confirmed_at: '2024-01-01T00:00:00Z' }
+  getState().rpc = { my_profile: { data: [{ id: 'u1', profile_status: 'active' }], error: null }, my_blocked_users: { data: [], error: null } }
+  await render(React.createElement(Settings), { route: '/settings' })
+  const btn = buttonByText(/^Log out$/)
+  assert.ok(btn, 'Settings shows Log out')
+  await click(btn)
+  assert.equal(callsTo('signOut').length, 1, 'Settings logout calls signOut')
+})
+
+// OTP-17 — Signup hides provider errors and treats an existing account like a new signup.
+await run('OTP-17', 'Signup uses one generic failure and does not reveal an existing account', async () => {
+  getState().auth.signUp = async () => ({ data: {}, error: { message: 'database exploded', code: 'unexpected' } })
+  const failed = await render(React.createElement(Signup))
+  let inputs = globalThis.document.querySelectorAll('input')
+  await typeInto(inputs[0], 'student@university.ac.ke')
+  await typeInto(Array.from(inputs).find((i) => i.type === 'password'), 'password123')
+  await act(async () => { globalThis.document.querySelector('input[type="checkbox"]').click() })
+  await submitForm(globalThis.document.querySelector('form'))
+  assert.ok(/couldn't create your account/.test(failed.text()), 'signup failure is generic')
+  assert.equal(/database exploded/.test(failed.text()), false)
+
+  getState().auth.signUp = async () => ({ data: {}, error: { message: 'User already registered', code: 'user_already_exists' } })
+  const existing = await render(React.createElement(Signup), { at: React.createElement(VerifyCode) })
+  inputs = globalThis.document.querySelectorAll('input')
+  await typeInto(inputs[0], 'student@university.ac.ke')
+  await typeInto(Array.from(inputs).find((i) => i.type === 'password'), 'password123')
+  await act(async () => { globalThis.document.querySelector('input[type="checkbox"]').click() })
+  await submitForm(globalThis.document.querySelector('form'))
+  assert.ok(/Check your email/.test(existing.text()), 'an existing account sees the same confirmation screen')
+  assert.equal(/already registered/i.test(existing.text()), false)
+})
+
+// OTP-18 — Home logout calls signOut.
+await run('OTP-18', 'Home logout signs the current session out', async () => {
+  getState().user = { id: 'u1', email: 's@u.ac.ke', email_confirmed_at: '2024-01-01T00:00:00Z' }
+  getState().tables = { users: [{ id: 'u1', full_name: 'Ada', profile_status: 'active', section1_complete: false, notifications_enabled: false }] }
+  await render(React.createElement(Home), { route: '/home' })
+  const btn = buttonByText(/^Sign Out$/)
+  assert.ok(btn, 'Home shows Sign Out')
+  await click(btn)
+  assert.equal(callsTo('signOut').length, 1, 'Home logout calls signOut')
 })
 
 // OTP-11 — Session returned -> session established (AuthGuard lets user in).
