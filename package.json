@@ -18,6 +18,7 @@
     "test:wp2-payments": "node scripts/test-wp2-payment-initiation.mjs && node scripts/test-wp2-payment-callback.mjs && node scripts/test-wp2-payment-frontend.mjs",
     "test:admin-phase0": "node scripts/test-admin-phase0-security.mjs",
     "test:structured-profile": "node scripts/test-structured-public-profile.mjs",
+    "test:admin-phase1": "node scripts/test-admin-phase1-rbac.mjs",
     "sql:wp2-production": "node scripts/gen-wp2-production-sql.mjs"
   },
   "dependencies": {

@@ -26,6 +26,12 @@ function answerText(row) {
 export default function Admin() {
   const navigate = useNavigate()
   const [isAdmin, setIsAdmin] = useState(false)
+  const [adminRole, setAdminRole] = useState('')
+  const [mfaRequired, setMfaRequired] = useState(false)
+  const [mfaMode, setMfaMode] = useState('')
+  const [mfaFactorId, setMfaFactorId] = useState('')
+  const [mfaQr, setMfaQr] = useState('')
+  const [mfaCode, setMfaCode] = useState('')
   const [checking, setChecking] = useState(true)
   const [error, setError] = useState('')
   const [campuses, setCampuses] = useState([])
@@ -36,7 +42,10 @@ export default function Admin() {
   const [actionErr, setActionErr] = useState({})
   const [triggering, setTriggering] = useState(null)
   const [matchResult, setMatchResult] = useState({})
-  const [activeTab, setActiveTab] = useState('campuses')
+  const [activeTab, setActiveTab] = useState('users')
+  const [auditLog, setAuditLog] = useState({ total: 0, rows: [], denied: [] })
+  const [roles, setRoles] = useState([])
+  const [roleForm, setRoleForm] = useState({ userId: '', role: 'support', reason: '' })
 
   // Users tab
   const [userQ, setUserQ] = useState('')
@@ -72,15 +81,40 @@ export default function Admin() {
       const { data, error: rpcError } = await supabase.rpc('am_i_admin')
       if (rpcError) {
         setError('Admin check failed: ' + rpcError.message)
-      } else if (data === true) {
-        setIsAdmin(true)
-        loadData()
-        loadUsers(userFilters)
+      } else if (data === true || data?.is_admin === true) {
+        setAdminRole(data?.role || 'super_admin')
+        if (data?.mfa_required) {
+          setMfaRequired(true)
+          await prepareMfa()
+        } else {
+          setIsAdmin(true)
+          loadData()
+          loadUsers(userFilters)
+        }
       }
       setChecking(false)
     }
     checkAdmin()
   }, [navigate])
+
+  useEffect(() => {
+    if (!isAdmin) return undefined
+    let timer = null
+    const bump = () => {
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(async () => {
+        await supabase.auth.signOut()
+        navigate('/login')
+      }, 30 * 60 * 1000)
+    }
+    const events = ['mousemove', 'keydown', 'click', 'scroll']
+    events.forEach(ev => window.addEventListener(ev, bump))
+    bump()
+    return () => {
+      if (timer) clearTimeout(timer)
+      events.forEach(ev => window.removeEventListener(ev, bump))
+    }
+  }, [isAdmin, navigate])
 
   // Debounced directory search. Do not call admin_users_list until the
   // server-side admin check has succeeded.
@@ -93,6 +127,81 @@ export default function Admin() {
     }, 350)
     return () => clearTimeout(t)
   }, [userQ, isAdmin])
+
+  async function prepareMfa() {
+    const { data: factors } = await supabase.auth.mfa.listFactors()
+    const verified = (factors?.totp || []).find(f => f.status === 'verified')
+    if (verified) {
+      setMfaMode('challenge')
+      setMfaFactorId(verified.id)
+      return
+    }
+    // An unfinished enrollment blocks a second enroll. Clear it so the owner
+    // can still enroll from an aal1 session before admin RPCs require aal2.
+    const pending = (factors?.totp || []).find(f => f.status !== 'verified')
+    if (pending) await supabase.auth.mfa.unenroll({ factorId: pending.id })
+    const { data, error: enrollError } = await supabase.auth.mfa.enroll({
+      factorType: 'totp',
+      friendlyName: 'MingleMate admin'
+    })
+    if (enrollError) {
+      setError('MFA enrollment failed: ' + enrollError.message)
+      return
+    }
+    setMfaMode('enroll')
+    setMfaFactorId(data.id)
+    setMfaQr(data.totp?.qr_code || '')
+  }
+
+  async function submitMfa() {
+    setError('')
+    const { data: challenge, error: challengeError } = await supabase.auth.mfa.challenge({ factorId: mfaFactorId })
+    if (challengeError) {
+      setError(challengeError.message)
+      return
+    }
+    const { error: verifyError } = await supabase.auth.mfa.verify({
+      factorId: mfaFactorId,
+      challengeId: challenge.id,
+      code: mfaCode.trim()
+    })
+    if (verifyError) {
+      setError(verifyError.message)
+      return
+    }
+    await supabase.auth.refreshSession()
+    setMfaRequired(false)
+    setIsAdmin(true)
+    loadData()
+    loadUsers(userFilters)
+  }
+
+  async function loadAudit() {
+    const { data, error: rpcError } = await supabase.rpc('admin_audit_list', { p_limit: 50, p_offset: 0 })
+    if (rpcError) setError(rpcError.message)
+    else if (data) setAuditLog({ total: data.total || 0, rows: data.rows || [], denied: data.denied || [] })
+  }
+
+  async function loadRoles() {
+    const { data, error: rpcError } = await supabase.rpc('admin_list_roles')
+    if (rpcError) setError(rpcError.message)
+    else setRoles(data || [])
+  }
+
+  async function saveRole() {
+    const { error: rpcError } = await supabase.rpc('admin_set_role', {
+      p_user_id: roleForm.userId,
+      p_role: roleForm.role,
+      p_reason: roleForm.reason
+    })
+    if (rpcError) {
+      setActionErr(e => ({ ...e, role: rpcError.message }))
+      return
+    }
+    setActionErr(e => ({ ...e, role: '' }))
+    setRoleForm({ userId: '', role: 'support', reason: '' })
+    loadRoles()
+  }
 
   async function loadData() {
     setLoading(true)
@@ -264,6 +373,28 @@ export default function Admin() {
     )
   }
 
+  if (mfaRequired) {
+    return (
+      <div className="admin-login">
+        <div className="admin-login-card">
+          <h2>Admin MFA</h2>
+          <p>{mfaMode === 'enroll' ? 'Scan this authenticator QR code, then enter the 6-digit code.' : 'Enter the 6-digit code from your authenticator app.'}</p>
+          {mfaQr && <img src={mfaQr} alt="MFA QR code" style={{ width: 180, height: 180, margin: '0 auto 16px' }} />}
+          <input
+            className="admin-input"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            placeholder="123456"
+            value={mfaCode}
+            onChange={e => setMfaCode(e.target.value)}
+          />
+          {error && <p className="admin-error">{error}</p>}
+          <button className="admin-btn" onClick={submitMfa}>Verify</button>
+        </div>
+      </div>
+    )
+  }
+
   if (!isAdmin) {
     return (
       <div className="admin-login">
@@ -297,12 +428,24 @@ export default function Admin() {
       </div>
 
       <div className="admin-tabs">
-        <button className={`admin-tab ${activeTab === 'campuses' ? 'active' : ''}`} onClick={() => setActiveTab('campuses')}>Campuses</button>
+        {adminRole === 'super_admin' && (
+          <button className={`admin-tab ${activeTab === 'campuses' ? 'active' : ''}`} onClick={() => setActiveTab('campuses')}>Campuses</button>
+        )}
         <button className={`admin-tab ${activeTab === 'users' ? 'active' : ''}`} onClick={() => setActiveTab('users')}>Users</button>
         <button className={`admin-tab ${activeTab === 'matches' ? 'active' : ''}`} onClick={() => setActiveTab('matches')}>Matches</button>
         <button className={`admin-tab ${activeTab === 'stats' ? 'active' : ''}`} onClick={() => setActiveTab('stats')}>Stats</button>
-        <button className={`admin-tab ${activeTab === 'payments' ? 'active' : ''}`} onClick={() => setActiveTab('payments')}>Payments</button>
-        <button className={`admin-tab ${activeTab === 'reports' ? 'active' : ''}`} onClick={async () => { setActiveTab('reports'); await loadReports() }}>Reports</button>
+        {(adminRole === 'super_admin' || adminRole === 'support') && (
+          <button className={`admin-tab ${activeTab === 'payments' ? 'active' : ''}`} onClick={() => setActiveTab('payments')}>Payments</button>
+        )}
+        {(adminRole === 'super_admin' || adminRole === 'moderator') && (
+          <button className={`admin-tab ${activeTab === 'reports' ? 'active' : ''}`} onClick={async () => { setActiveTab('reports'); await loadReports() }}>Reports</button>
+        )}
+        {adminRole === 'super_admin' && (
+          <button className={`admin-tab ${activeTab === 'audit' ? 'active' : ''}`} onClick={async () => { setActiveTab('audit'); await loadAudit() }}>Audit</button>
+        )}
+        {adminRole === 'super_admin' && (
+          <button className={`admin-tab ${activeTab === 'roles' ? 'active' : ''}`} onClick={async () => { setActiveTab('roles'); await loadRoles() }}>Roles</button>
+        )}
       </div>
 
       {error && <p className="admin-error">{error}</p>}
@@ -608,6 +751,47 @@ export default function Admin() {
               </p>
               <p className="txn-amount">KES {txn.amount} · <span className={`admin-chip ${paymentSucceeded(txn.status) ? 'chip-ok' : 'chip-warn'}`}>{txn.status}</span></p>
               <p className="txn-date">{new Date(txn.created_at).toLocaleString()}</p>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {activeTab === 'audit' && adminRole === 'super_admin' && (
+        <div className="admin-section">
+          <h2>Audit log ({auditLog.total ?? 0})</h2>
+          {(auditLog.rows || []).map(row => (
+            <div key={row.id} className="txn-card">
+              <p className="txn-id">{row.action || row.category} · {row.result || 'success'}</p>
+              <p className="admin-dim">{row.admin_id} · {row.target_type || 'user'} {row.target_id || row.target_user_id || ''}</p>
+              <p className="admin-dim">{row.reason || '—'} · {row.created_at ? new Date(row.created_at).toLocaleString() : ''}</p>
+            </div>
+          ))}
+          <h3>Denied attempts</h3>
+          {(auditLog.denied || []).map(row => (
+            <p key={row.id} className="admin-dim">{row.action} · {row.reason} · {row.admin_id}</p>
+          ))}
+        </div>
+      )}
+
+      {activeTab === 'roles' && adminRole === 'super_admin' && (
+        <div className="admin-section">
+          <h2>Admin roles</h2>
+          <div className="admin-add-campus">
+            <input className="admin-input" placeholder="User UUID" value={roleForm.userId} onChange={e => setRoleForm({ ...roleForm, userId: e.target.value })} />
+            <select className="admin-input" value={roleForm.role} onChange={e => setRoleForm({ ...roleForm, role: e.target.value })}>
+              <option value="super_admin">super_admin</option>
+              <option value="support">support</option>
+              <option value="moderator">moderator</option>
+              <option value="none">remove</option>
+            </select>
+            <input className="admin-input" placeholder="Reason" value={roleForm.reason} onChange={e => setRoleForm({ ...roleForm, reason: e.target.value })} />
+            <button className="admin-btn" onClick={saveRole}>Save role</button>
+          </div>
+          {actionErr.role && <p className="admin-error">{actionErr.role}</p>}
+          {roles.map(r => (
+            <div key={r.user_id} className="txn-card">
+              <p className="txn-id">{r.full_name || r.email || r.user_id}</p>
+              <span className="admin-chip chip-ok">{r.role}</span>
             </div>
           ))}
         </div>
