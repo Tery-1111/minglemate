@@ -16,6 +16,7 @@ import {
   type IntentRow,
   type StatusResult
 } from './ticket.ts'
+import { readBodyText } from '../_shared/readBody.ts'
 
 // Consumes Safaricom Daraja callbacks for STK payments.
 //
@@ -704,7 +705,15 @@ async function recordCompletion(supabase: any, intentId: string, receipt: string
 serve(async (req) => {
   try {
     const url = new URL(req.url)
-    const body = await req.json().catch(() => ({}))
+    const rawBody = await readBodyText(req)
+    if (!rawBody.ok) {
+      return new Response(JSON.stringify({ error: 'Request too large' }), {
+        status: 413,
+        headers: { 'Content-Type': 'application/json' }
+      })
+    }
+    let body = {}
+    try { body = JSON.parse(rawBody.text) } catch { body = {} }
     const parsed = parseCallbackBody(body)
     const supabase = adminClient()
 

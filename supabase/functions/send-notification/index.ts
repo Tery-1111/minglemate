@@ -1,5 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { readBodyText } from '../_shared/readBody.ts'
 
 // M7: restrict browser callers to our own origins.
 const ALLOWED_ORIGINS = [
@@ -65,7 +66,13 @@ serve(async (req) => {
       })
     }
 
-    const { recipientIds, type } = await req.json()
+    const rawBody = await readBodyText(req)
+    if (!rawBody.ok) {
+      return new Response(JSON.stringify({ error: 'Request too large' }), {
+        headers: { ...corsFor(req), 'Content-Type': 'application/json' }, status: 413
+      })
+    }
+    const { recipientIds, type } = JSON.parse(rawBody.text)
     // Caller-supplied title and body are ignored. Wording is fixed per type
     // and listed for owner approval in the pull request.
     const FIXED_NOTIFICATIONS: Record<string, { heading: string, body: string }> = {

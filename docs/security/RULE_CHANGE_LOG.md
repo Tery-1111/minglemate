@@ -349,6 +349,13 @@ CHANGED (owner-approved 2026-12-31 17:56 EAT). A client update of `campus_id` is
 NEW (owner-approved 2026-12-31 17:56 EAT). A client insert derives `campus_id` from the verified email through `public.campus_id_for_verified_email`. A submitted campus is not stored.
 - Object: trigger `trg_campus_server_side` on `public.users`.
 
+## Password length and Edge Function body cap — changed rules
+
+1. CHANGED (owner-approved 2026-12-31). Signup and password reset previously accepted any non-empty password and left the minimum to Supabase Auth. The frontend now requires at least 8 characters. Existing users are not forced to change a shorter password.
+   - Objects: `src/pages/Signup.jsx`, `src/pages/ResetPassword.jsx`, `src/lib/password.js`.
+2. NEW (owner-approved 2026-12-31). `initiate-payment`, `intasend-webhook`, `payment-callback`, and `send-notification` reject a body over 64 KB with HTTP 413 and a generic error. `check-admin`, `match-generator`, and `request-account-deletion` do not read a request body, so they are unchanged.
+   - Object: `supabase/functions/_shared/readBody.ts`.
+
 ## Turnstile CAPTCHA — UI only
 
 No rule change. Owner-approved 2026-12-31 19:11 EAT. Confirmation-code resend now sends the Turnstile token, and each auth screen resets the widget after an attempt because the token is single-use. With no site key, submission is still allowed.
