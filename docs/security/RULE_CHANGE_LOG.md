@@ -9,7 +9,9 @@ This log covers the admin and visibility work shipped on 2026-12-31:
 - PR #52, phase 3 dashboard, merged and live
 - PR #53, phase 4 payments, merged and live
 - PR #54, phase 5 content, merged and live
-- PR #55, relationship visibility, merged in git
+- PR #55, relationship visibility, merged
+- PR #58, user_photos integer slot_key hotfix, merged
+- PR #56, four security fixes (H1, H2, M4, H7), merged and not applied to production
 - Security audit items M1, M2, M3, M5, L1, L2, L3, L4, open and not applied to production
 
 Each entry states the behaviour first, then the object name and the PR.
@@ -267,13 +269,47 @@ Each entry states the behaviour first, then the object name and the PR.
 
 ## PR #55 owner-approved decisions
 
-These are in the open PR and are not production changes yet.
+These shipped with PR #55.
 
 1. OWNER-APPROVED: already active or paused profiles are not sent back through onboarding when the restored bio rule is unmet. Live count on 2026-12-31: 0 active users have a trimmed bio shorter than 50 characters.
 2. OWNER-APPROVED: first name and age are returned only for the viewer's current Discover five and for established connections. Other active users receive nothing.
 3. OWNER-APPROVED: gender, looking-for, profile status, and join date stay hidden from other users.
 4. OWNER-APPROVED: the blocker sees the blocked person's first name in their own block list. Only the blocker sees that name. The blocked person gets nothing.
 5. OWNER-APPROVED: campus is shown to a connection as the campus name.
+
+NEW RULE (owner-approved 2026-12-31 17:32 EAT). In the legacy public.user_photos table, slot 1 is the facial photo and follows the PR #55 facial rules. Slots 2-6 are visible only to their owner, hidden from Discover viewers and from connections. The cause was that slot_key is an integer, so the old expression failed. can_view_user_photo itself is unchanged.
+
+## Four security fixes — changed pre-existing rules
+
+1. A signed-in user could insert or update their own `campus_id`. Clients can no longer write `campus_id`. Campus is set only when a previously unverified email becomes verified, and only when `campus_id` is still empty.
+   - Objects: column grants on `public.users.campus_id`; trigger `trg_set_campus_on_verification` on `auth.users`.
+2. Profile setup wrote `campus_id` from the email-domain lookup. It no longer sends `campus_id`.
+   - Object: `src/pages/ProfileSetup.jsx`.
+3. The `user-photos` and `profile_photos` buckets had no file size or MIME limit. Both now allow at most 5 MB and only `image/jpeg`, `image/png`, and `image/webp`.
+   - Object: `storage.buckets`.
+4. The migration chain already defined a message limit of 60 messages per sender per rolling hour, but live production had no `messages_rate_limit` trigger. OWNER-APPROVED 2026-12-31: the installed limit is 30 messages per sender per rolling hour.
+   - Objects: `public.enforce_message_rate_limit()`, trigger `messages_rate_limit` on `public.messages`.
+5. `send-notification` sent the caller-supplied `heading` and `message`. It now ignores those fields and sends fixed wording for a known notification type. The function is not deployed by this change.
+   - Object: `supabase/functions/send-notification/index.ts`.
+
+## Four security fixes — new rules
+
+1. A verified email maps to a campus when the domain matches `campuses.email_domain`.
+   - Object: `public.campus_id_for_verified_email(uuid)`.
+2. Verification fills an empty campus and leaves an existing campus unchanged.
+   - Object: `public.set_campus_on_verification()`.
+3. OWNER-APPROVED 2026-12-31: a one-time backfill sets `campus_id` from `campuses.email_domain` only when `campus_id` is null and the verified email domain matches. Live count at approval: 2 users. The 1 user whose campus does not match the email domain is left unchanged.
+   - Object: `supabase/sql/production/20261231270000_production_security_h1_h2_m4_h7.sql`.
+
+## Four security fixes — owner decisions
+
+1. OWNER-APPROVED: notification texts, as written:
+   - `force_connect`: heading `MingleMate`, body `Force Connect: someone connected with you.`
+   - `weekly_match`: heading `MingleMate`, body `Your weekly matches are ready.`
+   - `new_match`: heading `New Match Alert`, body `You have a new match.`
+   - `message`: heading `MingleMate`, body `You have a new message.`
+2. OWNER-APPROVED: message rate limit is 30 per sender per rolling hour.
+3. OWNER-APPROVED: backfill the 2 users whose campus is empty and whose verified email domain matches. Leave the 1 mismatched campus unchanged.
 
 ## Security audit items — changed pre-existing rules
 
@@ -293,12 +329,13 @@ These are in the open PR and are not production changes yet.
 3. CI runs the read-only RLS audit checks, the EXIF strip test, and the existing secret-free security scripts that were previously outside CI.
 4. Dependabot opens weekly update pull requests for npm and GitHub Actions.
 
-## Security audit items — NEEDS OWNER CONFIRMATION
+## Security audit items — owner decisions and remaining confirmations
 
-1. NEEDS OWNER CONFIRMATION: terms version is stored as `unversioned` because the Terms page still says Effective Date: [INSERT DATE].
+1. OWNER-APPROVED 2026-12-31: terms version is stored as `unversioned` because the Terms page still says Effective Date: [INSERT DATE].
 2. NEEDS OWNER CONFIRMATION: Google sign-in does not use the terms checkbox, so those new users are stored with null acceptance. 8 existing users were not marked accepted.
 3. NEEDS OWNER CONFIRMATION: a direct Auth signup that omits the metadata still creates an account, with null acceptance.
 4. NEEDS OWNER CONFIRMATION: Vercel preview URLs other than `https://minglemate-ax7f.vercel.app` are not on the CORS allow list.
 5. NEEDS OWNER CONFIRMATION: deletion of any unused function waits for approval of the exact list in `docs/security/UNUSED_FUNCTIONS.md`.
 6. NEEDS OWNER CONFIRMATION: production did not contain the PR #55 visibility functions on 2026-12-31, although that pull request is merged in git.
+
 

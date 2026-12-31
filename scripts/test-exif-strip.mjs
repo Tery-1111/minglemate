@@ -126,30 +126,89 @@ const server = createServer((req, res) => {
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
 const { port } = server.address()
 
-const dom = await new Promise((resolve, reject) => {
-  const child = spawn(chrome, [
-    '--headless=new',
-    '--disable-gpu',
-    '--no-sandbox',
-    '--virtual-time-budget=15000',
-    '--dump-dom',
-    `http://127.0.0.1:${port}/exif-test.html`,
-  ])
-  let out = ''
-  let err = ''
-  child.stdout.on('data', (chunk) => { out += chunk })
-  child.stderr.on('data', (chunk) => { err += chunk })
-  child.on('error', reject)
-  child.on('close', (code) => {
-    if (code !== 0) reject(new Error(err || `chrome exited ${code}`))
-    else resolve(out)
-  })
+const debugPort = 9222 + Math.floor(Math.random() * 1000)
+const chromeProc = spawn(chrome, [
+  '--headless=new',
+  '--disable-gpu',
+  '--no-sandbox',
+  '--remote-allow-origins=*',
+  `--remote-debugging-port=${debugPort}`,
+  'about:blank',
+])
+let chromeErr = ''
+chromeProc.stderr.on('data', (chunk) => { chromeErr += chunk })
+
+async function waitForDebugger() {
+  for (let i = 0; i < 50; i++) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${debugPort}/json/version`)
+      if (res.ok) return
+    } catch {
+      // Chrome is still starting.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  throw new Error(chromeErr || 'Chrome debugger did not start')
+}
+
+await waitForDebugger()
+const created = await fetch(
+  `http://127.0.0.1:${debugPort}/json/new?${encodeURIComponent(`http://127.0.0.1:${port}/exif-test.html`)}`,
+  { method: 'PUT' },
+)
+if (!created.ok) {
+  chromeProc.kill()
+  server.close()
+  throw new Error(`Chrome could not open the test page: ${created.status}`)
+}
+const target = await created.json()
+const socket = new WebSocket(target.webSocketDebuggerUrl)
+await new Promise((resolve, reject) => {
+  socket.addEventListener('open', resolve)
+  socket.addEventListener('error', reject)
 })
 
+let nextId = 0
+function cdp(method, params = {}) {
+  const id = ++nextId
+  return new Promise((resolve, reject) => {
+    const onMessage = (event) => {
+      const data = JSON.parse(event.data)
+      if (data.id !== id) return
+      socket.removeEventListener('message', onMessage)
+      if (data.error) reject(new Error(data.error.message))
+      else resolve(data.result)
+    }
+    socket.addEventListener('message', onMessage)
+    socket.send(JSON.stringify({ id, method, params }))
+  })
+}
+
+await cdp('Runtime.enable')
+let encoded = ''
+let title = ''
+for (let i = 0; i < 100; i++) {
+  const evaluated = await cdp('Runtime.evaluate', {
+    expression: 'document.title + "\\n" + (document.body ? document.body.textContent : "")',
+    returnByValue: true,
+  })
+  const value = String(evaluated.result?.value || '')
+  const split = value.indexOf('\n')
+  title = split === -1 ? value : value.slice(0, split)
+  encoded = split === -1 ? '' : value.slice(split + 1).trim()
+  if (title === 'done') break
+  await new Promise((resolve) => setTimeout(resolve, 100))
+}
+
+socket.close()
+chromeProc.kill()
 server.close()
 
-const match = dom.match(/<body[^>]*>([^<]*)<\/body>/)
-const encoded = match?.[1]?.trim() || ''
+if (title !== 'done') {
+  console.error('FAIL  resizeImage did not finish')
+  console.error(encoded || chromeErr || 'no page result')
+  process.exit(1)
+}
 let parsed
 try { parsed = JSON.parse(encoded) } catch { parsed = null }
 if (!parsed?.output) {
