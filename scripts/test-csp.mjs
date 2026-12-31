@@ -20,7 +20,8 @@ check('index.html has no inline script', !/<script(?![^>]*\bsrc=)[^>]*>/.test(ht
 check('OneSignal init is an external file', /src="\/onesignal-init\.js"/.test(html) && existsSync('public/onesignal-init.js'))
 check('Turnstile host stays allowed', scriptSrc.includes('https://challenges.cloudflare.com'))
 check('OneSignal hosts stay allowed', scriptSrc.includes('https://cdn.onesignal.com') && /connect-src[^;]*https:\/\/api\.onesignal\.com/.test(csp))
-check('PostHog and Sentry stay on connect-src', /connect-src[^;]*https:\/\/us\.i\.posthog\.com/.test(csp) && /connect-src[^;]*https:\/\/\*\.ingest\.sentry\.io/.test(csp))
+check('PostHog ingest and asset hosts are allowed', /connect-src[^;]*https:\/\/us\.i\.posthog\.com/.test(csp) && /connect-src[^;]*https:\/\/us-assets\.i\.posthog\.com/.test(csp) && scriptSrc.includes('https://us-assets.i.posthog.com'))
+check('Sentry ingest stays on connect-src', /connect-src[^;]*https:\/\/\*\.ingest\.sentry\.io/.test(csp))
 
 if (existsSync('dist/index.html')) {
   const built = readFileSync('dist/index.html', 'utf8')

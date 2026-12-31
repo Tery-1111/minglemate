@@ -358,7 +358,7 @@ NEW (owner-approved 2026-12-31 17:56 EAT). A client insert derives `campus_id` f
 
 ## CSP script-src — changed rules
 
-CHANGED (owner-approved 2026-12-31). `script-src` previously allowed `'unsafe-inline'`. It now allows only `'self'`, `https://challenges.cloudflare.com`, and `https://cdn.onesignal.com`. The OneSignal bootstrap moved from an inline script to `/onesignal-init.js`. `connect-src` also allows `https://api.onesignal.com`, which the OneSignal SDK calls after it loads. `style-src` is unchanged.
+CHANGED (owner-approved 2026-12-31). `script-src` previously allowed `'unsafe-inline'`. It now allows `'self'`, `https://challenges.cloudflare.com`, `https://cdn.onesignal.com`, and `https://us-assets.i.posthog.com`. The OneSignal bootstrap moved from an inline script to `/onesignal-init.js`. `connect-src` also allows `https://api.onesignal.com`, which the OneSignal SDK calls after it loads, and `https://us-assets.i.posthog.com`, which PostHog uses for remote config. `script-src` allows `https://us-assets.i.posthog.com` because PostHog loads `config.js` from that host. `style-src` is unchanged.
 - Objects: `vercel.json`, `index.html`, `public/onesignal-init.js`.
 
 ## Access token expiry — documented dashboard change
