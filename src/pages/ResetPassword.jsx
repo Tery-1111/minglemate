@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import PasswordField from '../components/PasswordField'
-import { passwordMeetsMinimum } from '../lib/password'
+import { MIN_PASSWORD_LENGTH, passwordMeetsMinimum } from '../lib/password'
 import './Login.css'
 
 // "Set new password" — the screen the reset email's LINK lands on.
@@ -123,6 +123,7 @@ export default function ResetPassword() {
                 required
                 disabled={loading}
               />
+              <p className="login-subtitle">At least {MIN_PASSWORD_LENGTH} characters</p>
 
               {error && <p className="login-error">{error}</p>}
 

@@ -17,6 +17,8 @@ check('7 characters is rejected', passwordMeetsMinimum('1234567') === false)
 check('8 characters is accepted', passwordMeetsMinimum('12345678') === true)
 check('signup uses the shared minimum', /passwordMeetsMinimum/.test(readFileSync('src/pages/Signup.jsx', 'utf8')))
 check('reset uses the shared minimum', /passwordMeetsMinimum/.test(readFileSync('src/pages/ResetPassword.jsx', 'utf8')))
+check('signup shows the minimum-length hint', /At least \{MIN_PASSWORD_LENGTH\} characters/.test(readFileSync('src/pages/Signup.jsx', 'utf8')))
+check('reset shows the minimum-length hint', /At least \{MIN_PASSWORD_LENGTH\} characters/.test(readFileSync('src/pages/ResetPassword.jsx', 'utf8')))
 check('reset does not send current_password', /updateUser\(\{ password \}\)/.test(readFileSync('src/pages/ResetPassword.jsx', 'utf8')) && !/updateUser\(\{[^}]*current_password/.test(readFileSync('src/pages/ResetPassword.jsx', 'utf8')))
 check('Settings has no password update', !/updateUser\(/.test(readFileSync('src/pages/Settings.jsx', 'utf8')))
 check('the only frontend password update is reset', (() => {
