@@ -187,3 +187,6 @@ jobs:
 
       - name: Denial logging and HTTP method tests
         run: npm run test:denials-methods
+
+      - name: Ops health tests
+        run: npm run test:ops-health

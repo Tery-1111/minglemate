@@ -29,7 +29,15 @@ Deno.serve(async (req) => {
         .limit(1)
       if (pingErr) return new Response(JSON.stringify({ ok: false }), { status: 503 })
     }
-    return new Response(JSON.stringify({ ok: true }), {
+    const weekly = await supabase.rpc('weekly_match_status')
+    const weeklyStatus = weekly.error ? 'unknown' : (weekly.data || 'none')
+    if (weeklyStatus === 'failed') {
+      return new Response(JSON.stringify({ ok: false, weekly_match: weeklyStatus }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json' }
+      })
+    }
+    return new Response(JSON.stringify({ ok: true, weekly_match: weeklyStatus }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' }
     })
