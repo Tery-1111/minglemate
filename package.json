@@ -21,6 +21,7 @@
     "test:admin-phase1": "node scripts/test-admin-phase1-rbac.mjs",
     "test:admin-phase2": "node scripts/test-admin-phase2-moderation.mjs",
     "test:admin-phase3": "node scripts/test-admin-phase3-dashboard.mjs",
+    "test:admin-phase4": "node scripts/test-admin-phase4-payments.mjs",
     "sql:wp2-production": "node scripts/gen-wp2-production-sql.mjs"
   },
   "dependencies": {

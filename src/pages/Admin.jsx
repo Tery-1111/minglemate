@@ -36,7 +36,6 @@ export default function Admin() {
   const [error, setError] = useState('')
   const [campuses, setCampuses] = useState([])
   const [stats, setStats] = useState({})
-  const [transactions, setTransactions] = useState([])
   const [loading, setLoading] = useState(false)
   const [newCampus, setNewCampus] = useState({ name: '', email_domain: '' })
   const [actionErr, setActionErr] = useState({})
@@ -44,6 +43,15 @@ export default function Admin() {
   const [matchResult, setMatchResult] = useState({})
   const [activeTab, setActiveTab] = useState('dashboard')
   const [dashboard, setDashboard] = useState(null)
+  const [payments, setPayments] = useState({ total: 0, rows: [] })
+  const [paymentQ, setPaymentQ] = useState('')
+  const [paymentStatus, setPaymentStatus] = useState('all')
+  const [paymentPage, setPaymentPage] = useState(0)
+  const [reviewQueue, setReviewQueue] = useState({ total: 0, rows: [] })
+  const [receipts, setReceipts] = useState({ total: 0, rows: [] })
+  const [entitlementUser, setEntitlementUser] = useState('')
+  const [entitlement, setEntitlement] = useState(null)
+  const [reconcileReason, setReconcileReason] = useState('')
   const [auditLog, setAuditLog] = useState({ total: 0, rows: [], denied: [] })
   const [roles, setRoles] = useState([])
   const [roleForm, setRoleForm] = useState({ userId: '', role: 'support', reason: '' })
@@ -184,6 +192,40 @@ export default function Admin() {
     loadUsers(userFilters)
   }
 
+  async function loadPayments(page = paymentPage, q = paymentQ, status = paymentStatus) {
+    const { data, error: rpcError } = await supabase.rpc('admin_payments_list', {
+      p_q: q,
+      p_status: status,
+      p_limit: PAGE_SIZE,
+      p_offset: page * PAGE_SIZE
+    })
+    if (rpcError) setError(rpcError.message)
+    else setPayments({ total: data?.total || 0, rows: data?.rows || [] })
+    const review = await supabase.rpc('admin_payment_review_list', { p_limit: 25, p_offset: 0 })
+    if (!review.error) setReviewQueue({ total: review.data?.total || 0, rows: review.data?.rows || [] })
+    const rec = await supabase.rpc('admin_payment_receipts_list', { p_intent_id: null, p_limit: 25, p_offset: 0 })
+    if (!rec.error) setReceipts({ total: rec.data?.total || 0, rows: rec.data?.rows || [] })
+  }
+
+  async function loadEntitlement() {
+    const { data, error: rpcError } = await supabase.rpc('admin_entitlement_history', { p_user_id: entitlementUser })
+    if (rpcError) setError(rpcError.message)
+    else setEntitlement(data)
+  }
+
+  async function reconcilePayment(intentId) {
+    const { error: rpcError } = await supabase.rpc('admin_reconcile_payment', {
+      p_intent_id: intentId,
+      p_action: 'clear_refund_review',
+      p_reason: reconcileReason
+    })
+    if (rpcError) setError(rpcError.message)
+    else {
+      setReconcileReason('')
+      await loadPayments()
+    }
+  }
+
   async function loadAudit() {
     const { data, error: rpcError } = await supabase.rpc('admin_audit_list', { p_limit: 50, p_offset: 0 })
     if (rpcError) setError(rpcError.message)
@@ -219,10 +261,6 @@ export default function Admin() {
       setError(rpcError.message)
     } else if (data) {
       setCampuses(data.campuses || [])
-      setTransactions([
-        ...(data.transactions || []),
-        ...(data.legacy_transactions || []).map(t => ({ ...t, legacy: true }))
-      ])
       setStats(data.stats || {})
     }
     const { data: dash, error: dashError } = await supabase.rpc('admin_dashboard_metrics')
@@ -495,7 +533,7 @@ export default function Admin() {
         <button className={`admin-tab ${activeTab === 'matches' ? 'active' : ''}`} onClick={() => setActiveTab('matches')}>Matches</button>
         <button className={`admin-tab ${activeTab === 'stats' ? 'active' : ''}`} onClick={() => setActiveTab('stats')}>Stats</button>
         {(adminRole === 'super_admin' || adminRole === 'support') && (
-          <button className={`admin-tab ${activeTab === 'payments' ? 'active' : ''}`} onClick={() => setActiveTab('payments')}>Payments</button>
+          <button className={`admin-tab ${activeTab === 'payments' ? 'active' : ''}`} onClick={async () => { setActiveTab('payments'); await loadPayments(0) }}>Payments</button>
         )}
         {(adminRole === 'super_admin' || adminRole === 'moderator') && (
           <button className={`admin-tab ${activeTab === 'reports' ? 'active' : ''}`} onClick={async () => { setActiveTab('reports'); await loadReports() }}>Reports</button>
@@ -862,20 +900,61 @@ export default function Admin() {
 
       {activeTab === 'payments' && (
         <div className="admin-section">
-          <h2>Payment Transactions</h2>
-          {transactions.length === 0 && <p className="admin-empty">No transactions yet</p>}
-          {transactions.map(txn => (
+          <h2>Payment Transactions ({payments.total})</h2>
+          <input className="admin-input" placeholder="Search name, email, receipt, or id" value={paymentQ} onChange={e => setPaymentQ(e.target.value)} />
+          <select className="admin-input" value={paymentStatus} onChange={async e => { setPaymentStatus(e.target.value); setPaymentPage(0); await loadPayments(0, paymentQ, e.target.value) }}>
+            <option value="all">All statuses</option>
+            <option value="pending">pending</option>
+            <option value="submitted">submitted</option>
+            <option value="succeeded">succeeded</option>
+            <option value="failed">failed</option>
+            <option value="expired">expired</option>
+          </select>
+          <button className="admin-btn" onClick={() => { setPaymentPage(0); loadPayments(0, paymentQ, paymentStatus) }}>Search</button>
+          {payments.rows.length === 0 && <p className="admin-empty">No transactions yet</p>}
+          {payments.rows.map(txn => (
             <div key={txn.id} className="txn-card">
-              <p className="txn-id">
-                {txn.mpesa_transaction_id || 'Pending'}
-                {txn.legacy && <span className="admin-chip chip-warn">legacy</span>}
-              </p>
-              <p className="admin-dim">
-                {txn.user_name || txn.user_id} · {txn.purpose}
-              </p>
+              <p className="txn-id">{txn.mpesa_transaction_id || 'Pending'}</p>
+              <p className="admin-dim">{txn.user_name || txn.user_id} · {txn.purpose}</p>
               <p className="txn-amount">KES {txn.amount} · <span className={`admin-chip ${paymentSucceeded(txn.status) ? 'chip-ok' : 'chip-warn'}`}>{txn.status}</span></p>
-              <p className="txn-date">{new Date(txn.created_at).toLocaleString()}</p>
+              <p className="txn-date">{txn.created_at ? new Date(txn.created_at).toLocaleString() : ''}</p>
             </div>
+          ))}
+          <div className="admin-pager">
+            <button className="admin-btn" disabled={paymentPage === 0} onClick={() => { const next = paymentPage - 1; setPaymentPage(next); loadPayments(next) }}>← Prev</button>
+            <span className="admin-dim">Page {paymentPage + 1}</span>
+            <button className="admin-btn" disabled={(paymentPage + 1) * PAGE_SIZE >= payments.total} onClick={() => { const next = paymentPage + 1; setPaymentPage(next); loadPayments(next) }}>Next →</button>
+          </div>
+
+          <h3>Reconciliation queue ({reviewQueue.total})</h3>
+          {reviewQueue.rows.map(row => (
+            <div key={row.intent_id} className="txn-card">
+              <p className="txn-id">{row.review_reason} · {row.mpesa_transaction_id || row.intent_id}</p>
+              <p className="admin-dim">{row.status} · KES {row.amount} · {row.review_urgency}</p>
+              {adminRole === 'super_admin' && (
+                <button className="admin-btn" onClick={() => reconcilePayment(row.intent_id)}>Clear refund review</button>
+              )}
+            </div>
+          ))}
+          {adminRole === 'super_admin' && (
+            <input className="admin-input" placeholder="Reconcile reason" value={reconcileReason} onChange={e => setReconcileReason(e.target.value)} />
+          )}
+
+          <h3>Receipts ({receipts.total})</h3>
+          {receipts.rows.map(row => (
+            <p key={row.id} className="admin-dim">{row.receipt_number} · {row.classification} · {row.review_required ? 'review' : 'ok'}</p>
+          ))}
+
+          <h3>Entitlement history</h3>
+          <input className="admin-input" placeholder="User UUID" value={entitlementUser} onChange={e => setEntitlementUser(e.target.value)} />
+          <button className="admin-btn" onClick={loadEntitlement}>Look up</button>
+          {entitlement?.user && (
+            <p className="admin-dim">
+              Unlocked: {String(entitlement.user.section2_unlocked)} · trial expires {entitlement.user.section2_free_expires_at || '—'}
+            </p>
+          )}
+          {(entitlement?.intents || []).map(row => (
+            <p key={row.id} className="admin-dim">{row.status} · {row.purpose} · {row.unlock_state || '—'}</p>
           ))}
         </div>
       )}

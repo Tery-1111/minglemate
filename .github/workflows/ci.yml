@@ -127,3 +127,6 @@ jobs:
 
       - name: Admin phase 3 dashboard tests
         run: npm run test:admin-phase3
+
+      - name: Admin phase 4 payment tests
+        run: npm run test:admin-phase4
