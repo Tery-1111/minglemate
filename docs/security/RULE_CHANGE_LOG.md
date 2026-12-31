@@ -363,6 +363,10 @@ NEW (owner-approved 2026-12-31 17:56 EAT). A client insert derives `campus_id` f
 2. CHANGED (owner-approved 2026-12-31). `initiate-payment`, `send-notification`, `match-generator`, `check-admin`, and `health` previously accepted methods they do not use. They now return HTTP 405. OPTIONS stays available for CORS. `payment-callback` and `intasend-webhook` keep their existing method behaviour. `request-account-deletion` already returned 405.
    - Objects: the Edge Functions named above.
 
+## Access token expiry — documented dashboard change
+
+No rule change in this repository. Owner-approved 2026-12-31. The access token expiry will be lowered from 3600 seconds to 900 seconds in the Supabase dashboard. The frontend already refreshes the session automatically. See `docs/security/JWT_EXPIRY.md`.
+
 ## Turnstile CAPTCHA — UI only
 
 No rule change. Owner-approved 2026-12-31 19:11 EAT. Confirmation-code resend now sends the Turnstile token, and each auth screen resets the widget after an attempt because the token is single-use. With no site key, submission is still allowed.
