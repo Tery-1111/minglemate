@@ -356,6 +356,11 @@ NEW (owner-approved 2026-12-31 17:56 EAT). A client insert derives `campus_id` f
 2. NEW (owner-approved 2026-12-31). `initiate-payment`, `intasend-webhook`, `payment-callback`, and `send-notification` reject a body over 64 KB with HTTP 413 and a generic error. `check-admin`, `match-generator`, and `request-account-deletion` do not read a request body, so they are unchanged.
    - Object: `supabase/functions/_shared/readBody.ts`.
 
+## CSP script-src — changed rules
+
+CHANGED (owner-approved 2026-12-31). `script-src` previously allowed `'unsafe-inline'`. It now allows only `'self'`, `https://challenges.cloudflare.com`, and `https://cdn.onesignal.com`. The OneSignal bootstrap moved from an inline script to `/onesignal-init.js`. `connect-src` also allows `https://api.onesignal.com`, which the OneSignal SDK calls after it loads. `style-src` is unchanged.
+- Objects: `vercel.json`, `index.html`, `public/onesignal-init.js`.
+
 ## Turnstile CAPTCHA — UI only
 
 No rule change. Owner-approved 2026-12-31 19:11 EAT. Confirmation-code resend now sends the Turnstile token, and each auth screen resets the widget after an attempt because the token is single-use. With no site key, submission is still allowed.
