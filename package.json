@@ -33,6 +33,7 @@
     "test:security-audit-items": "node scripts/test-security-audit-items.mjs",
     "test:password-body": "node scripts/test-password-and-body-limit.mjs",
     "test:csp": "node scripts/test-csp.mjs",
+    "test:photo-verification": "node scripts/test-photo-verification.mjs",
     "sql:wp2-production": "node scripts/gen-wp2-production-sql.mjs"
   },
   "dependencies": {

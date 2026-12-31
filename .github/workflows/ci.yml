@@ -178,3 +178,6 @@ jobs:
 
       - name: CSP tests
         run: npm run test:csp
+
+      - name: Photo verification tests
+        run: npm run test:photo-verification

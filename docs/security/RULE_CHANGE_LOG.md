@@ -361,6 +361,13 @@ NEW (owner-approved 2026-12-31 17:56 EAT). A client insert derives `campus_id` f
 CHANGED (owner-approved 2026-12-31). `script-src` previously allowed `'unsafe-inline'`. It now allows `'self'`, `https://challenges.cloudflare.com`, `https://cdn.onesignal.com`, and `https://us-assets.i.posthog.com`. The OneSignal bootstrap moved from an inline script to `/onesignal-init.js`. `connect-src` also allows `https://api.onesignal.com`, which the OneSignal SDK calls after it loads, and `https://us-assets.i.posthog.com`, which PostHog uses for remote config. `script-src` allows `https://us-assets.i.posthog.com` because PostHog loads `config.js` from that host. `style-src` is unchanged.
 - Objects: `vercel.json`, `index.html`, `public/onesignal-init.js`.
 
+## Photo verification and random filenames — changed and new rules
+
+1. NEW (owner-approved 2026-12-31). A photo is visible to anyone other than its owner only after `verify-photo` confirms the stored bytes are JPEG, PNG, or WebP and sets `photos.verified`. An invalid file is deleted and the user sees an error. The owner can still see their own unverified photo. PR #55 relationship rules are otherwise unchanged.
+   - Objects: `public.photos.verified`, `public.can_view_user_photo`, `supabase/functions/verify-photo`.
+2. CHANGED (owner-approved 2026-12-31). New uploads previously used a fixed or timestamped file name. New uploads use `crypto.randomUUID()` in the file name, still inside the user's folder. Existing objects are untouched. The file name keeps the `facial_` or `full_body_` prefix so the existing storage visibility fallback still knows the photo kind.
+   - Objects: `src/pages/Photos.jsx`, `src/pages/PhotoUpload.jsx`.
+
 ## Access token expiry — documented dashboard change
 
 No rule change in this repository. Owner-approved 2026-12-31. The access token expiry will be lowered from 3600 seconds to 900 seconds in the Supabase dashboard. The frontend already refreshes the session automatically. See `docs/security/JWT_EXPIRY.md`.
