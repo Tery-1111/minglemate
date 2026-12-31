@@ -12,6 +12,13 @@ import { spawn } from 'node:child_process'
 import { extname, join } from 'node:path'
 
 const root = process.cwd()
+const photosPage = readFileSync('src/pages/Photos.jsx', 'utf8')
+const uploadPage = readFileSync('src/pages/PhotoUpload.jsx', 'utf8')
+if (!/resizeImage\(/.test(photosPage) || !/resizeImage\(/.test(uploadPage)) {
+  console.error('FAIL  both upload pages must call resizeImage')
+  process.exit(1)
+}
+console.log('PASS  Photos and PhotoUpload both call resizeImage')
 
 function chromePath() {
   const candidates = [
@@ -98,19 +105,37 @@ const page = `<!doctype html>
     const bytes = new Uint8Array(await out.arrayBuffer())
     let binary = ''
     for (const b of bytes) binary += String.fromCharCode(b)
-    document.body.textContent = JSON.stringify({ inputHasExif, output: btoa(binary) })
-    document.title = 'done'
+    await fetch('/exif-result', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ inputHasExif, output: btoa(binary) }),
+    })
   } catch (error) {
-    document.body.textContent = 'ERR ' + (error && error.message ? error.message : error)
-    document.title = 'done'
+    await fetch('/exif-result', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ error: String(error && error.message ? error.message : error) }),
+    })
   }
 </script>`
 
 const types = { '.js': 'text/javascript', '.html': 'text/html' }
+let resolveResult
+const resultPromise = new Promise((resolve) => { resolveResult = resolve })
 const server = createServer((req, res) => {
   if (req.url === '/exif-test.html') {
     res.writeHead(200, { 'content-type': 'text/html' })
     res.end(page)
+    return
+  }
+  if (req.method === 'POST' && req.url === '/exif-result') {
+    const chunks = []
+    req.on('data', (chunk) => chunks.push(chunk))
+    req.on('end', () => {
+      res.writeHead(204)
+      res.end()
+      resolveResult(Buffer.concat(chunks).toString('utf8'))
+    })
     return
   }
   const path = join(root, decodeURIComponent(req.url.split('?')[0]))
@@ -126,94 +151,39 @@ const server = createServer((req, res) => {
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
 const { port } = server.address()
 
-const debugPort = 9222 + Math.floor(Math.random() * 1000)
 const chromeProc = spawn(chrome, [
   '--headless=new',
   '--disable-gpu',
   '--no-sandbox',
-  '--remote-allow-origins=*',
-  `--remote-debugging-port=${debugPort}`,
-  'about:blank',
+  '--disable-dev-shm-usage',
+  `http://127.0.0.1:${port}/exif-test.html`,
 ])
 let chromeErr = ''
 chromeProc.stderr.on('data', (chunk) => { chromeErr += chunk })
 
-async function waitForDebugger() {
-  for (let i = 0; i < 50; i++) {
-    try {
-      const res = await fetch(`http://127.0.0.1:${debugPort}/json/version`)
-      if (res.ok) return
-    } catch {
-      // Chrome is still starting.
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100))
-  }
-  throw new Error(chromeErr || 'Chrome debugger did not start')
-}
-
-await waitForDebugger()
-const created = await fetch(
-  `http://127.0.0.1:${debugPort}/json/new?${encodeURIComponent(`http://127.0.0.1:${port}/exif-test.html`)}`,
-  { method: 'PUT' },
-)
-if (!created.ok) {
+let timeoutId
+const encoded = await Promise.race([
+  resultPromise,
+  new Promise((_, reject) => {
+    timeoutId = setTimeout(() => reject(new Error(chromeErr || 'resizeImage did not finish')), 30000)
+  }),
+]).catch((error) => {
   chromeProc.kill()
   server.close()
-  throw new Error(`Chrome could not open the test page: ${created.status}`)
-}
-const target = await created.json()
-const socket = new WebSocket(target.webSocketDebuggerUrl)
-await new Promise((resolve, reject) => {
-  socket.addEventListener('open', resolve)
-  socket.addEventListener('error', reject)
+  console.error('FAIL  resizeImage did not finish')
+  console.error(error.message)
+  process.exit(1)
 })
 
-let nextId = 0
-function cdp(method, params = {}) {
-  const id = ++nextId
-  return new Promise((resolve, reject) => {
-    const onMessage = (event) => {
-      const data = JSON.parse(event.data)
-      if (data.id !== id) return
-      socket.removeEventListener('message', onMessage)
-      if (data.error) reject(new Error(data.error.message))
-      else resolve(data.result)
-    }
-    socket.addEventListener('message', onMessage)
-    socket.send(JSON.stringify({ id, method, params }))
-  })
-}
-
-await cdp('Runtime.enable')
-let encoded = ''
-let title = ''
-for (let i = 0; i < 100; i++) {
-  const evaluated = await cdp('Runtime.evaluate', {
-    expression: 'document.title + "\\n" + (document.body ? document.body.textContent : "")',
-    returnByValue: true,
-  })
-  const value = String(evaluated.result?.value || '')
-  const split = value.indexOf('\n')
-  title = split === -1 ? value : value.slice(0, split)
-  encoded = split === -1 ? '' : value.slice(split + 1).trim()
-  if (title === 'done') break
-  await new Promise((resolve) => setTimeout(resolve, 100))
-}
-
-socket.close()
+clearTimeout(timeoutId)
 chromeProc.kill()
 server.close()
 
-if (title !== 'done') {
-  console.error('FAIL  resizeImage did not finish')
-  console.error(encoded || chromeErr || 'no page result')
-  process.exit(1)
-}
 let parsed
 try { parsed = JSON.parse(encoded) } catch { parsed = null }
-if (!parsed?.output) {
+if (parsed?.error || !parsed?.output) {
   console.error('FAIL  resizeImage did not produce output')
-  console.error(encoded || dom.slice(0, 500))
+  console.error(parsed?.error || encoded)
   process.exit(1)
 }
 if (!parsed.inputHasExif) {
