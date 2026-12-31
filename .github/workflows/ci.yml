@@ -136,3 +136,6 @@ jobs:
 
       - name: Relationship visibility tests
         run: npm run test:relationship-visibility
+
+      - name: Security fix tests
+        run: npm run test:security-fixes
