@@ -90,7 +90,8 @@ const unexpected = []
 for (const file of walk(functionDir)) {
   const text = read(file)
   for (const match of text.matchAll(/https:\/\/([^/'"`]+)/g)) {
-    if (!allowedHosts.includes(match[1])) unexpected.push(`${file}: ${match[1]}`)
+    const sentryDsnHost = file.endsWith('sentry.ts') && match[1] === '${parsed.host}' && /SENTRY_DSN/.test(text)
+    if (!allowedHosts.includes(match[1]) && !sentryDsnHost) unexpected.push(`${file}: ${match[1]}`)
   }
 }
 check('Edge Function outbound hosts are the fixed provider and app hosts', unexpected.length === 0, unexpected.join(', '))

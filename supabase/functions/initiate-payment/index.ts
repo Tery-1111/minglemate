@@ -3,6 +3,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { classifyStkResponse, describeOutcome, type StkResponse } from './stk.ts'
 import { readBodyText } from '../_shared/readBody.ts'
 import { logDenial } from '../_shared/securityEvent.ts'
+import { reportException } from '../_shared/sentry.ts'
 
 // M7: restrict browser callers to our own origins. Server-to-server
 // (M-Pesa callback) is unaffected by CORS — it's not a browser.
@@ -336,7 +337,7 @@ serve(async (req) => {
       const auth = btoa(`${consumerKey}:${consumerSecret}`)
       const tokenRes = await fetch(
         `${MPESA_ENV}/oauth/v1/generate?grant_type=client_credentials`,
-        { headers: { Authorization: `Basic ${auth}` } }
+        { headers: { Authorization: `Basic ${auth}` }, signal: AbortSignal.timeout(10000) }
       )
       if (tokenRes.ok) {
         const tokenData = await tokenRes.json().catch(() => ({}))
@@ -377,6 +378,7 @@ serve(async (req) => {
       const stkRes = await fetch(
         `${MPESA_ENV}/mpesa/stkpush/v1/processrequest`,
         {
+          signal: AbortSignal.timeout(15000),
           method: 'POST',
           headers: {
             Authorization: `Bearer ${accessToken}`,
@@ -474,6 +476,7 @@ serve(async (req) => {
 
   } catch (error) {
     console.error('initiate-payment failed', error)
+    await reportException('initiate-payment', error)
     return json(req, 500, { error: 'Something went wrong. Please try again.' })
   }
 })

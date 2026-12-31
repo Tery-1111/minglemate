@@ -602,6 +602,11 @@ writeFileSync(
   'export async function logDenial() {}\n',
   'utf8'
 )
+writeFileSync(
+  join(TMP, 'sentry.ts'),
+  'export async function reportException() {}\n',
+  'utf8'
+)
 
 /**
  * initiate-payment: the Deno serve() entrypoint becomes a captured handler,
@@ -615,6 +620,7 @@ export async function loadInitiatePayment({ db, env, userFromToken }) {
   const body = stripRemoteImports(src)
     .replace("from '../_shared/readBody.ts'", "from './readBody.ts'")
     .replace("from '../_shared/securityEvent.ts'", "from './securityEvent.ts'")
+    .replace("from '../_shared/sentry.ts'", "from './sentry.ts'")
   const file = join(TMP, 'initiate-payment.ts')
   writeFileSync(
     file,
@@ -645,6 +651,7 @@ export async function loadPaymentCallback({ db, env }) {
   const body = stripRemoteImports(src)
     .replace("from '../_shared/readBody.ts'", "from './readBody.ts'")
     .replace("from '../_shared/securityEvent.ts'", "from './securityEvent.ts'")
+    .replace("from '../_shared/sentry.ts'", "from './sentry.ts'")
   const file = join(TMP, 'payment-callback.ts')
   writeFileSync(
     file,
