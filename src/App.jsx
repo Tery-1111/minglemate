@@ -7,22 +7,22 @@ import { ANNOUNCEMENT_COPY } from './lib/questionnaire'
 import AuthGuard from './components/AuthGuard'
 import MainTabsLayout from './components/MainTabsLayout'
 import Landing from './pages/Landing'
-import HowItWorks from './pages/HowItWorks'
-import Faq from './pages/Faq'
-import Terms from './pages/Terms'
-import Privacy from './pages/Privacy'
 import Signup from './pages/Signup'
 import Login from './pages/Login'
-import VerifyCode from './pages/VerifyCode'
-import ForgotPassword from './pages/ForgotPassword'
-import ResetPassword from './pages/ResetPassword'
-import AcceptTerms from './pages/AcceptTerms'
 
 // PERF: route-level code splitting. The landing/marketing routes stay
 // eager (fast first paint for visitors); the 12 authenticated app
 // routes — admin, chat, payments, questionnaire — are only downloaded
 // when actually navigated to. All are small, so a single shared
 // fallback suffices.
+const HowItWorks = lazy(() => import('./pages/HowItWorks'))
+const Faq = lazy(() => import('./pages/Faq'))
+const Terms = lazy(() => import('./pages/Terms'))
+const Privacy = lazy(() => import('./pages/Privacy'))
+const VerifyCode = lazy(() => import('./pages/VerifyCode'))
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword'))
+const ResetPassword = lazy(() => import('./pages/ResetPassword'))
+const AcceptTerms = lazy(() => import('./pages/AcceptTerms'))
 const ProfileSetup = lazy(() => import('./pages/ProfileSetup'))
 const PhotoUpload = lazy(() => import('./pages/PhotoUpload'))
 const Interests = lazy(() => import('./pages/Interests'))
@@ -106,16 +106,16 @@ function App() {
       )}
       <Routes>
         <Route path='/' element={<Landing />} />
-        <Route path='/matches-info' element={<HowItWorks />} />
-        <Route path='/faq' element={<Faq />} />
-        <Route path='/terms' element={<Terms />} />
-        <Route path='/privacy' element={<Privacy />} />
+        <Route path='/matches-info' element={<Suspense fallback={<RouteFallback />}><HowItWorks /></Suspense>} />
+        <Route path='/faq' element={<Suspense fallback={<RouteFallback />}><Faq /></Suspense>} />
+        <Route path='/terms' element={<Suspense fallback={<RouteFallback />}><Terms /></Suspense>} />
+        <Route path='/privacy' element={<Suspense fallback={<RouteFallback />}><Privacy /></Suspense>} />
         <Route path='/signup' element={<Signup />} />
         <Route path='/login' element={<Login />} />
-        <Route path='/verify-code' element={<VerifyCode />} />
-        <Route path='/forgot-password' element={<ForgotPassword />} />
-        <Route path='/reset-password' element={<ResetPassword />} />
-        <Route path='/accept-terms' element={<AuthGuard><AcceptTerms /></AuthGuard>} />
+        <Route path='/verify-code' element={<Suspense fallback={<RouteFallback />}><VerifyCode /></Suspense>} />
+        <Route path='/forgot-password' element={<Suspense fallback={<RouteFallback />}><ForgotPassword /></Suspense>} />
+        <Route path='/reset-password' element={<Suspense fallback={<RouteFallback />}><ResetPassword /></Suspense>} />
+        <Route path='/accept-terms' element={<AuthGuard><Suspense fallback={<RouteFallback />}><AcceptTerms /></Suspense></AuthGuard>} />
         <Route path='/profile-setup' element={<AuthGuard><Suspense fallback={<RouteFallback />}><ProfileSetup mode="basics" /></Suspense></AuthGuard>} />
         <Route path='/profile-contact' element={<AuthGuard><Suspense fallback={<RouteFallback />}><ProfileSetup mode="contact" /></Suspense></AuthGuard>} />
         <Route path='/setup' element={<AuthGuard><Suspense fallback={<RouteFallback />}><Setup /></Suspense></AuthGuard>} />
