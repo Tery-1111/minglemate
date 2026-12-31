@@ -368,6 +368,13 @@ CHANGED (owner-approved 2026-12-31). `script-src` previously allowed `'unsafe-in
 2. CHANGED (owner-approved 2026-12-31). New uploads previously used a fixed or timestamped file name. New uploads use `crypto.randomUUID()` in the file name, still inside the user's folder. Existing objects are untouched. The file name keeps the `facial_` or `full_body_` prefix so the existing storage visibility fallback still knows the photo kind.
    - Objects: `src/pages/Photos.jsx`, `src/pages/PhotoUpload.jsx`.
 
+## Terms acceptance gate — changed and new rules
+
+1. NEW (owner-approved 2026-12-31). A signed-in user whose `terms_accepted_at` is null sees a one-time accept screen before using the app. Accepting calls `accept_terms()`, which sets the timestamp and version `unversioned` on the server. This does not send anyone back to onboarding.
+   - Objects: `src/pages/AcceptTerms.jsx`, `src/components/AuthGuard.jsx`, `public.accept_terms()`, `public.my_terms_accepted()`.
+2. CHANGED (owner-approved 2026-12-31). A client insert or update can no longer set `terms_accepted_at` or `terms_version`. Email signup still records acceptance through `handle_new_user()` from the existing checkbox metadata.
+   - Object: trigger `trg_users_protect_terms`.
+
 ## Access token expiry — documented dashboard change
 
 No rule change in this repository. Owner-approved 2026-12-31. The access token expiry will be lowered from 3600 seconds to 900 seconds in the Supabase dashboard. The frontend already refreshes the session automatically. See `docs/security/JWT_EXPIRY.md`.

@@ -93,6 +93,7 @@ export const fakeSupabase = {
   async rpc(name, params) {
     record('rpc', { name, params })
     if (state.rpcErrors?.[name]) return { data: null, error: state.rpcErrors[name] }
+    if (name === 'my_terms_accepted' && state.rpc?.[name] === undefined) return { data: true, error: null }
     return state.rpc?.[name] ?? { data: null, error: null }
   },
   // Minimal query-builder: Settings reads its own row and its blocks;

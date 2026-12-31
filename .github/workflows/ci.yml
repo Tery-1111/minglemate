@@ -181,3 +181,6 @@ jobs:
 
       - name: Photo verification tests
         run: npm run test:photo-verification
+
+      - name: Terms gate tests
+        run: npm run test:terms-gate
