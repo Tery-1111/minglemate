@@ -275,6 +275,8 @@ These shipped with PR #55.
 4. OWNER-APPROVED: the blocker sees the blocked person's first name in their own block list. Only the blocker sees that name. The blocked person gets nothing.
 5. OWNER-APPROVED: campus is shown to a connection as the campus name.
 
+NEW RULE (owner-approved 2026-12-31 17:32 EAT). In the legacy public.user_photos table, slot 1 is the facial photo and follows the PR #55 facial rules. Slots 2-6 are visible only to their owner, hidden from Discover viewers and from connections. The cause was that slot_key is an integer, so the old expression failed. can_view_user_photo itself is unchanged.
+
 ## Four security fixes — changed pre-existing rules
 
 1. A signed-in user could insert or update their own `campus_id`. Clients can no longer write `campus_id`. Campus is set only when a previously unverified email becomes verified, and only when `campus_id` is still empty.
