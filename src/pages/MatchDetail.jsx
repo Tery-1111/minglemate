@@ -50,7 +50,7 @@ export default function MatchDetail() {
     // Profile (public columns only) + photos (face for header, body primary)
     const { data: u } = await supabase
       .from('profiles_public')
-      .select('id, full_name, age, bio, interests')
+      .select('id, full_name, age, interests')
       .eq('id', matchId)
       .single()
     setProfile(u || null)
@@ -246,8 +246,6 @@ export default function MatchDetail() {
           <div className="md-id rise-in">
             <h1 className="md-name display">{profile.full_name}, {profile.age}</h1>
           </div>
-
-          {profile.bio && <p className="md-bio rise-in" style={{ animationDelay: '80ms' }}>{profile.bio}</p>}
 
           {profile.interests && profile.interests.length > 0 && (
             <div className="md-interests rise-in" style={{ animationDelay: '140ms' }}>
