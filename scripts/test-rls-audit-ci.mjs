@@ -81,6 +81,25 @@ check('token_purchases have no client policy',
 check('campuses are readable by authenticated users',
   names.includes('campuses:campuses_select_authenticated'))
 
+await db.exec(`
+  create table public.messages (id uuid primary key, sender_id uuid, recipient_id uuid, content text);
+  alter table public.messages enable row level security;
+  create policy "Users can read own messages" on public.messages
+    for select to authenticated
+    using (auth.uid() = sender_id or auth.uid() = recipient_id);
+  grant select on public.messages to authenticated;
+  insert into public.messages (id, sender_id, recipient_id, content) values
+    ('11111111-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000002', 'hello');
+`)
+await db.exec(`set role authenticated`)
+await db.query(`select set_config('request.jwt.claim.sub', 'cccccccc-0000-4000-8000-000000000003', false)`)
+const outsider = await db.query(`select id from public.messages`)
+check('an outsider cannot read another user message', outsider.rows.length === 0, JSON.stringify(outsider.rows))
+await db.query(`select set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-4000-8000-000000000001', false)`)
+const participant = await db.query(`select id from public.messages`)
+check('a participant can read their own message', participant.rows.length === 1, JSON.stringify(participant.rows))
+await db.exec('reset role')
+
 await db.close()
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

@@ -64,6 +64,9 @@ jobs:
       - name: Production build
         run: npm run build
 
+      - name: Built bundle secret scan
+        run: node scripts/scan-built-bundle.mjs
+
   verify:
     name: Verify
     runs-on: ubuntu-latest
@@ -166,3 +169,6 @@ jobs:
 
       - name: Phone redaction tests
         run: node scripts/test-phone-redaction.mjs
+
+      - name: Partial audit control tests
+        run: npm run test:audit-partial

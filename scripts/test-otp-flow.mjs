@@ -359,6 +359,15 @@ await run('OTP-10', 'A resend issues a new request and starts the cooldown', asy
   assert.ok(/Resend in \d+s/.test(view.text()), 'cooldown countdown is displayed after a successful resend')
 })
 
+// OTP-13 — Signed-out verify does not create a session.
+await run('OTP-13', 'A signed-out code check does not authenticate', async () => {
+  getState().auth.verifyOtp = async () => ({ data: { user: null, session: null }, error: { message: 'invalid' } })
+  getState().user = null
+  const view = await renderWithState(React.createElement(VerifyCode), { route: '/verify-code', state: { email: 'student@university.ac.ke' } })
+  assert.equal(getState().user, null, 'no session is stored before verification')
+  assert.ok(/Check your email/.test(view.text()), 'the code screen stays signed out')
+})
+
 // OTP-11 — Session returned -> session established (AuthGuard lets user in).
 await run('OTP-11', 'A returned confirmed session lets the user through AuthGuard', async () => {
   getState().auth.getUser = async () => ({ data: { user: { id: 'u1', email: 's@u.ac.ke', email_confirmed_at: '2024-01-01T00:00:00Z' } }, error: null })
