@@ -2,6 +2,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { classifyStkResponse, describeOutcome, type StkResponse } from './stk.ts'
 import { readBodyText } from '../_shared/readBody.ts'
+import { logDenial } from '../_shared/securityEvent.ts'
 
 // M7: restrict browser callers to our own origins. Server-to-server
 // (M-Pesa callback) is unaffected by CORS — it's not a browser.
@@ -75,12 +76,16 @@ serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsFor(req) })
   }
+  if (req.method !== 'POST') {
+    return json(req, 405, { error: 'Method not allowed' })
+  }
 
   try {
     // --- AUTH: user identity comes from their JWT, never the body. (C2/C4)
     const authHeader = req.headers.get('Authorization') || ''
     const token = authHeader.replace('Bearer ', '').trim()
     if (!token) {
+      await logDenial(null, 'initiate-payment', 'unauthenticated')
       return json(req, 401, { error: 'Authentication required' })
     }
 
@@ -90,6 +95,7 @@ serve(async (req) => {
     )
     const { data: userData, error: authError } = await admin.auth.getUser(token)
     if (authError || !userData?.user) {
+      await logDenial(null, 'initiate-payment', 'invalid_session')
       return json(req, 401, { error: 'Invalid session' })
     }
     const userId = userData.user.id

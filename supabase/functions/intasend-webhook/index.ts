@@ -6,6 +6,7 @@ import {
   intasendApiBase,
 } from './verify.js'
 import { readBodyText } from '../_shared/readBody.ts'
+import { logDenial } from '../_shared/securityEvent.ts'
 
 // IntaSend collection webhook. Production previously ran a deployed-only
 // function that trusted the caller and unlocked Section 2 from api_ref.
@@ -117,6 +118,7 @@ serve(async (req) => {
     }
 
     if (!challengeAccepted(body.challenge, expectedChallenge)) {
+      await logDenial(null, 'intasend-webhook', 'unauthorized')
       return json(req, 401, { error: 'Unauthorized' })
     }
 

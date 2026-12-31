@@ -25,6 +25,7 @@ const transformed = src
   .slice(0, serveIdx)
   .replace(/import .*?from 'https:\/\/[^']+'\n/g, '')
   .replace(/import .*?from '\.\/storage-cleanup\.ts'\n/g, '')
+  .replace(/import .*?from '\.\.\/_shared\/securityEvent\.ts'\n/g, '')
   // Let the test inject the admin client instead of reading Deno env.
   .replace(
     'function serviceClient() {\n  const url = Deno.env.get',
@@ -49,6 +50,7 @@ writeFileSync(
 globalThis.atob = (s) => Buffer.from(s, 'base64').toString('binary')
 // storage-cleanup has its own suite; here it only needs to succeed so the
 // orchestration under test can run. Its real behaviour is NOT re-tested here.
+async function logDenial() {}
 async function cleanupUserStorage(client, userId) {
   const { data, error } = await client.storage.listBuckets()
   if (error) throw new Error('listBuckets: ' + error.message)

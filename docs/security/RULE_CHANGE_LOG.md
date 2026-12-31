@@ -375,6 +375,13 @@ CHANGED (owner-approved 2026-12-31). `script-src` previously allowed `'unsafe-in
 2. CHANGED (owner-approved 2026-12-31). A client insert or update can no longer set `terms_accepted_at` or `terms_version`. Email signup still records acceptance through `handle_new_user()` from the existing checkbox metadata.
    - Object: trigger `trg_users_protect_terms`.
 
+## Denied-access logging and HTTP methods — changed and new rules
+
+1. NEW (owner-approved 2026-12-31). Denied access is recorded in `public.security_events` with user id, function name, reason, and timestamp. Users cannot read the table. It is append-only. Super admins can list it from the admin audit tab.
+   - Objects: `public.security_events`, `public.admin_require_permission`, `supabase/functions/_shared/securityEvent.ts`.
+2. CHANGED (owner-approved 2026-12-31). `initiate-payment`, `send-notification`, `match-generator`, `check-admin`, and `health` previously accepted methods they do not use. They now return HTTP 405. OPTIONS stays available for CORS. `payment-callback` and `intasend-webhook` keep their existing method behaviour. `request-account-deletion` already returned 405.
+   - Objects: the Edge Functions named above.
+
 ## Access token expiry — documented dashboard change
 
 No rule change in this repository. Owner-approved 2026-12-31. The access token expiry will be lowered from 3600 seconds to 900 seconds in the Supabase dashboard. The frontend already refreshes the session automatically. See `docs/security/JWT_EXPIRY.md`.

@@ -1,6 +1,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { cleanupUserStorage, type StorageClient } from './storage-cleanup.ts'
+import { logDenial } from '../_shared/securityEvent.ts'
 
 // Orchestrates two-phase account deletion for the signed-in user.
 //
@@ -100,7 +101,10 @@ async function handle(req: Request): Promise<Response> {
   // ---- 1. identity from the verified token only ----
   const authHeader = req.headers.get('Authorization') ?? ''
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
-  if (!token) return json(req, { success: false, pending: true, error: 'unauthenticated' }, 401)
+  if (!token) {
+    await logDenial(null, 'request-account-deletion', 'unauthenticated')
+    return json(req, { success: false, pending: true, error: 'unauthenticated' }, 401)
+  }
 
   let admin
   let userId: string

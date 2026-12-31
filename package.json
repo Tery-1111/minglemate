@@ -35,6 +35,7 @@
     "test:csp": "node scripts/test-csp.mjs",
     "test:photo-verification": "node scripts/test-photo-verification.mjs",
     "test:terms-gate": "node scripts/test-terms-gate.mjs",
+    "test:denials-methods": "node scripts/test-denials-and-methods.mjs",
     "sql:wp2-production": "node scripts/gen-wp2-production-sql.mjs"
   },
   "dependencies": {
