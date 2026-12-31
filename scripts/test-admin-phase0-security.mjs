@@ -143,6 +143,11 @@ await db.exec(`
     user_id uuid,
     status text
   );
+  create table public.notifications (
+    id uuid primary key default gen_random_uuid(),
+    user_id uuid,
+    body text
+  );
   create table public.match_signals (
     id uuid primary key default gen_random_uuid(),
     sender_id uuid,
@@ -284,6 +289,10 @@ await db.exec(`
   grant select on public.user_blocks to authenticated;
   grant select on public.conversations to authenticated;
   grant select, insert, update, delete, truncate on public.app_settings to anon, authenticated;
+  grant select, insert, update, delete, truncate on public.notifications to anon, authenticated;
+  alter table public.notifications enable row level security;
+  create policy "Users can view their own notifications" on public.notifications
+    for select using (auth.uid() = user_id);
   grant execute on function public.users_are_paired(uuid, uuid) to authenticated;
   grant execute on function public.can_view_user_photos(text) to authenticated;
   grant execute on function public.is_admin() to authenticated;
@@ -505,6 +514,23 @@ const trunc = await db.query(`
   select has_table_privilege('authenticated', 'public.token_purchases', 'TRUNCATE') as t
 `)
 check('authenticated no longer has TRUNCATE on token_purchases', trunc.rows[0].t === false)
+
+const notif = await db.query(`
+  select has_table_privilege('authenticated', 'public.notifications', 'UPDATE') as u,
+         has_table_privilege('authenticated', 'public.notifications', 'DELETE') as d,
+         has_table_privilege('anon', 'public.notifications', 'UPDATE') as au
+`)
+check('notifications UPDATE/DELETE revoked from client roles',
+  notif.rows[0].u === false && notif.rows[0].d === false && notif.rows[0].au === false,
+  JSON.stringify(notif.rows[0]))
+
+const signalCheck = await db.query(`
+  select pg_get_expr(pol.polwithcheck, pol.polrelid) as chk
+  from pg_policy pol
+  join pg_class c on c.oid = pol.polrelid
+  where c.relname = 'match_signals' and pol.polname = 'Allow users to handle their own signals'
+`)
+check('match_signals policy has WITH CHECK', Boolean(signalCheck.rows[0]?.chk), JSON.stringify(signalCheck.rows[0]))
 
 await asUser(ADMIN, async () => {
   const listed = await db.query(`select created_at from public.admin_reports_list(10, 0)`)

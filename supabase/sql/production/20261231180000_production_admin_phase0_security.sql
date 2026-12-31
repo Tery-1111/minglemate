@@ -101,6 +101,14 @@ create trigger trg_guard_match_signals_payment_fields
 revoke update on public.match_signals from public, anon, authenticated;
 grant update (is_interested) on public.match_signals to authenticated;
 
+-- Live ALL policy has USING but no WITH CHECK, so a participant could
+-- rewrite sender_id/receiver_id. Keep the same membership rule on write.
+drop policy if exists "Allow users to handle their own signals" on public.match_signals;
+create policy "Allow users to handle their own signals" on public.match_signals
+  for all to authenticated
+  using ((auth.uid() = sender_id) or (auth.uid() = receiver_id))
+  with check ((auth.uid() = sender_id) or (auth.uid() = receiver_id));
+
 -- ------------------------------------------------------------
 -- 3. Unused table privileges, including TRUNCATE.
 -- ------------------------------------------------------------
@@ -127,6 +135,10 @@ end $$;
 
 revoke insert, update, delete, truncate on public.app_settings from public, anon, authenticated;
 revoke insert, update, delete, truncate on public.system_alerts from public, anon, authenticated;
+
+-- Live notifications grants still allow UPDATE/DELETE, and RLS only has SELECT.
+revoke insert, update, delete, truncate on public.notifications from public, anon, authenticated;
+grant select on public.notifications to authenticated;
 
 -- ------------------------------------------------------------
 -- 4. Pin search_path on every public function that still has a
