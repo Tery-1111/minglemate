@@ -270,6 +270,10 @@ begin
   connected := public.users_are_connected(me, p_target);
 
   if not connected then
+    -- First name and age only for someone in the viewer's current Discover five.
+    if not exists (select 1 from public.discover_candidates() c where c.id = p_target) then
+      return null;
+    end if;
     return json_build_object(
       'id', target.id,
       'relationship', 'discover',
@@ -798,3 +802,22 @@ revoke all on function public.onboarding_missing_row(public.users) from public, 
 revoke all on function public.onboarding_status() from public, anon;
 grant execute on function public.onboarding_missing_row(public.users) to authenticated, service_role;
 grant execute on function public.onboarding_status() to authenticated, service_role;
+
+-- The blocker can see the first name of people they blocked. The blocked
+-- person receives nothing from this function.
+create or replace function public.my_blocked_users()
+returns table(blocked_id uuid, created_at timestamptz, first_name text)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select ub.blocked_id, ub.created_at, public.profile_first_name(u.full_name)
+  from public.user_blocks ub
+  join public.users u on u.id = ub.blocked_id
+  where ub.blocker_id = auth.uid()
+  order by ub.created_at desc;
+$$;
+
+revoke all on function public.my_blocked_users() from public, anon;
+grant execute on function public.my_blocked_users() to authenticated, service_role;

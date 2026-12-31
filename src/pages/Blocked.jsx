@@ -17,12 +17,7 @@ export default function Blocked() {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) { navigate('/login'); return }
 
-    const { data: blocks } = await supabase
-      .from('user_blocks')
-      .select('blocked_id, created_at, profile:users!user_blocks_blocked_id_fkey(full_name)')
-      .eq('blocker_id', user.id)
-      .order('created_at', { ascending: false })
-
+    const { data: blocks } = await supabase.rpc('my_blocked_users')
     setBlocked(blocks || [])
     setLoading(false)
   }
@@ -66,7 +61,7 @@ export default function Blocked() {
           blocked.map(b => (
             <div key={b.blocked_id} className="settings-row settings-row-static">
               <span>
-                {b.profile?.full_name || 'Unknown user'}
+                {b.first_name || 'Unknown user'}
                 <small className="settings-row-sub">
                   Blocked {new Date(b.created_at).toLocaleDateString()}
                 </small>

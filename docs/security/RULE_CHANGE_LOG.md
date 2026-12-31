@@ -247,7 +247,7 @@ Each entry states the behaviour first, then the object name and the PR.
 
 21. Two users are connected when they are Section 2 partners: First Connect, Force Connect, Tier 1, or Tier 2, with blocks and unmatched conversations excluded.
     - Object: `public.users_are_connected(uuid, uuid)`.
-22. A viewer receives profile fields according to the relationship. A non-connected viewer receives only first name and age. A connected viewer also receives interests, campus name, residence type, and unflagged bio and prompts. Phone and email are not included.
+22. A viewer receives profile fields according to the relationship. A non-connected viewer receives first name and age only when that person is in the viewer's current Discover five, using the same `discover_candidates` gate as photo access. A connected viewer also receives interests, campus name, residence type, and unflagged bio and prompts. Phone and email are not included. Owner-approved.
     - Object: `public.get_profile_for_viewer(uuid)`.
 23. Bio and prompt text are rejected when they contain a phone number, email, URL or domain, `@` handle, or a contact-app mention.
     - Object: `public.profile_text_violation(text)`.
@@ -261,13 +261,15 @@ Each entry states the behaviour first, then the object name and the PR.
     - Objects: `public.admin_flagged_profile_text()`, `public.admin_clear_profile_text_flag(uuid, text)`.
 28. The first word of a full name is available as a helper.
     - Object: `public.profile_first_name(text)`.
+29. The blocker can read the first name of people they blocked. The blocked person receives nothing from that list.
+    - Object: `public.my_blocked_users()`.
 
-## PR #55 items left for owner confirmation
+## PR #55 owner-approved decisions
 
 These are in the open PR and are not production changes yet.
 
-1. NEEDS OWNER CONFIRMATION: already active or paused profiles are not sent back through onboarding when the restored bio rule is unmet. Live count on 2026-12-31: 0 active users have a trimmed bio shorter than 50 characters. Handling of any such account remains unconfirmed.
-2. NEEDS OWNER CONFIRMATION: a signed-in user who is not connected can receive another active, non-blocked user's first name and age even when that person is not in the current Discover five.
-3. NEEDS OWNER CONFIRMATION: closing other-user row reads also stops direct reads of another user's gender, looking-for value, profile status, and created time. The visibility spec required the direct API to stop returning the restricted fields. It did not separately name those columns.
-4. NEEDS OWNER CONFIRMATION: blocked-user lists may show "Unknown user" because the other user's row is no longer readable.
-5. NEEDS OWNER CONFIRMATION: campus is returned to a connection as the campus name, not the campus id.
+1. OWNER-APPROVED: already active or paused profiles are not sent back through onboarding when the restored bio rule is unmet. Live count on 2026-12-31: 0 active users have a trimmed bio shorter than 50 characters.
+2. OWNER-APPROVED: first name and age are returned only for the viewer's current Discover five and for established connections. Other active users receive nothing.
+3. OWNER-APPROVED: gender, looking-for, profile status, and join date stay hidden from other users.
+4. OWNER-APPROVED: the blocker sees the blocked person's first name in their own block list. Only the blocker sees that name. The blocked person gets nothing.
+5. OWNER-APPROVED: campus is shown to a connection as the campus name.

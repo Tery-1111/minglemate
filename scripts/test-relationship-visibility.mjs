@@ -32,6 +32,7 @@ const FORCE = 'ffffffff-0000-4000-8000-000000000006'
 const MOD = 'aaaaaaaa-0000-4000-8000-000000000011'
 const SUPPORT = 'aaaaaaaa-0000-4000-8000-000000000012'
 const OWNER = 'd0bf0e6b-c355-4daf-9fb4-982e49366a9f'
+const OUTSIDER = 'aaaaaaaa-0000-4000-8000-000000000099'
 
 await db.exec(`
   create role anon; create role authenticated; create role service_role;
@@ -70,7 +71,7 @@ await db.exec(`
     user_id uuid, tier1_match_id uuid, tier2_match_id uuid, week_id text, delivered_at timestamptz
   );
   create table public.conversations (user_a_id uuid, user_b_id uuid, status text);
-  create table public.user_blocks (blocker_id uuid, blocked_id uuid);
+  create table public.user_blocks (blocker_id uuid, blocked_id uuid, created_at timestamptz default now());
   create table public.section2_responses (
     user_id uuid, question_number integer, answer_text text
   );
@@ -123,7 +124,7 @@ await db.exec(`
   insert into auth.users (id, email_confirmed_at)
   select id, now() from (values
     ('${VIEWER}'::uuid), ('${TARGET}'::uuid), ('${TIER1}'::uuid), ('${TIER2}'::uuid),
-    ('${FIRST}'::uuid), ('${FORCE}'::uuid), ('${MOD}'::uuid), ('${SUPPORT}'::uuid), ('${OWNER}'::uuid)
+    ('${FIRST}'::uuid), ('${FORCE}'::uuid), ('${MOD}'::uuid), ('${SUPPORT}'::uuid),     ('${OWNER}'::uuid), ('${OUTSIDER}'::uuid)
   ) as ids(id);
   insert into public.users (id, email, full_name, age, gender, campus_id, residence_type, bio, interests, profile_prompts) values
     ('${VIEWER}', 'v@example.com', 'Vera Njeri', 21, 'female', null, 'with_family', 'Viewer bio', array['Art','Film','Chess'], '[]'),
@@ -134,7 +135,8 @@ await db.exec(`
     ('${FORCE}', 'fc@example.com', 'Force Connect', 22, 'male', null, 'campus_hostel', 'Force bio', array['A','B','C'], '[]'),
     ('${MOD}', 'm@example.com', 'Mod User', 30, 'female', null, 'other', 'mod', array['A','B','C'], '[]'),
     ('${SUPPORT}', 's@example.com', 'Support User', 30, 'female', null, 'other', 'support', array['A','B','C'], '[]'),
-    ('${OWNER}', 'o@example.com', 'Owner User', 30, 'female', null, 'other', 'owner', array['A','B','C'], '[]');
+    ('${OWNER}', 'o@example.com', 'Owner User', 30, 'female', null, 'other', 'owner', array['A','B','C'], '[]'),
+    ('${OUTSIDER}', 'x@example.com', 'Outsider Male', 23, 'male', null, 'campus_hostel', 'Outsider bio text here', array['A','B','C'], '[]');
   insert into public.photos (user_id, photo_url, photo_type, display_order) values
     ('${TARGET}', 'https://example.com/user-photos/${TARGET}/facial.jpg', 'facial', 1),
     ('${TARGET}', 'https://example.com/user-photos/${TARGET}/full_body.jpg', 'full_body', 2);
@@ -146,6 +148,7 @@ await db.exec(`
   insert into public.matches (user_a_id, user_b_id, status) values
     ('${VIEWER}', '${FIRST}', 'matched'),
     ('${VIEWER}', '${FORCE}', 'matched');
+  update public.users set section1_complete = false where id = '${OUTSIDER}';
   insert into public.admin_users (user_id, role) values
     ('${OWNER}', 'super_admin'), ('${MOD}', 'moderator'), ('${SUPPORT}', 'support');
   grant usage on schema public, storage to authenticated, service_role;
@@ -207,6 +210,11 @@ check('Discover viewer cannot read another user campus, residence, or interests 
 
 const viewed = await asUser(VIEWER, () => db.query(`select public.get_profile_for_viewer($1) as p`, [TARGET]))
 const profile = viewed.rows[0].p
+const outsiderDiscover = await asUser(VIEWER, () => db.query(`select id from public.discover_candidates()`))
+check('an active user outside the current Discover five is not a candidate', !outsiderDiscover.rows.some(r => r.id === OUTSIDER))
+const outsiderProfile = await asUser(VIEWER, () => db.query(`select public.get_profile_for_viewer($1) as p`, [OUTSIDER]))
+check('a non-connected user outside the current Discover five gets no first name or age', outsiderProfile.rows[0].p == null, JSON.stringify(outsiderProfile.rows[0].p))
+
 check('Discover viewer RPC returns only first name and age',
   profile && profile.first_name === 'Brian' && profile.age === 22 && profile.interests == null && profile.bio == null && profile.profile_prompts == null && profile.campus == null && profile.campus_id == null && profile.residence_type == null,
   JSON.stringify(profile))
@@ -255,6 +263,12 @@ const complete = await asUser(VIEWER, () => db.query(`select question_number fro
 check('Section 2 answers open when both have 20', complete.rows.length === 20, String(complete.rows.length))
 
 await db.query(`insert into public.user_blocks (blocker_id, blocked_id) values ($1, $2)`, [VIEWER, TIER1])
+const blockerList = await asUser(VIEWER, () => db.query(`select blocked_id, first_name from public.my_blocked_users()`))
+check('the blocker sees the blocked person first name only',
+  blockerList.rows.length === 1 && blockerList.rows[0].blocked_id === TIER1 && blockerList.rows[0].first_name === 'Tier' && !('full_name' in blockerList.rows[0]),
+  JSON.stringify(blockerList.rows))
+const blockedList = await asUser(TIER1, () => db.query(`select blocked_id, first_name from public.my_blocked_users()`))
+check('the blocked person gets nothing from the blocker list', blockedList.rows.length === 0, JSON.stringify(blockedList.rows))
 const blockedProfile = await asUser(VIEWER, () => db.query(`select public.get_profile_for_viewer($1) as p`, [TIER1]))
 check('block hides the connection profile, including campus and residence', blockedProfile.rows[0].p == null)
 
