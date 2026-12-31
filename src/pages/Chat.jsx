@@ -348,7 +348,11 @@ export default function Chat() {
     const { error } = await supabase
       .from('reports')
       .insert({ reporter_id: currentUser, reported_id: matchId, reason })
-    if (!error) alert('Report sent. Thank you.')
+    if (error) {
+      alert(error.message || 'Could not send the report. Please try again.')
+      return
+    }
+    alert('Report sent. Thank you.')
   }
 
   // Unmatch: pre-connect only (RPC enforces; raises after Connect).

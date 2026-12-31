@@ -7,6 +7,10 @@ import './Admin.css'
 const PAGE_SIZE = 25
 const BASE_CATEGORIES = ['profile', 'status', 'photos', 'matches']
 
+function paymentSucceeded(status) {
+  return status === 'completed' || status === 'success' || status === 'succeeded'
+}
+
 // Render a Section 1 answer: answer text as stored (current
 // system), or the option text for legacy numeric positions.
 function answerText(row) {
@@ -78,15 +82,17 @@ export default function Admin() {
     checkAdmin()
   }, [navigate])
 
-  // Debounced directory search
+  // Debounced directory search. Do not call admin_users_list until the
+  // server-side admin check has succeeded.
   useEffect(() => {
+    if (!isAdmin) return undefined
     const t = setTimeout(() => {
       const next = { ...userFilters, q: userQ, page: 0 }
       setUserFilters(next)
       loadUsers(next)
     }, 350)
     return () => clearTimeout(t)
-  }, [userQ])
+  }, [userQ, isAdmin])
 
   async function loadData() {
     setLoading(true)
@@ -169,14 +175,15 @@ export default function Admin() {
     setDetailErr('')
     setWantSensitive({ questionnaire: false, contacts: false })
     setDetailReason('')
-    await fetchDetail(BASE_CATEGORIES, null)
+    await fetchDetail(BASE_CATEGORIES, null, u.id)
   }
 
-  async function fetchDetail(categories, reason) {
+  async function fetchDetail(categories, reason, userId = detailUserId) {
+    if (!userId) return
     setDetailLoading(true)
     setDetailErr('')
     const { data, error: rpcError } = await supabase.rpc('admin_user_detail', {
-      p_user_id: detailUserId,
+      p_user_id: userId,
       p_categories: categories,
       p_reason: reason
     })
@@ -599,7 +606,7 @@ export default function Admin() {
               <p className="admin-dim">
                 {txn.user_name || txn.user_id} · {txn.purpose}
               </p>
-              <p className="txn-amount">KES {txn.amount} · <span className={`admin-chip ${txn.status === 'completed' || txn.status === 'success' ? 'chip-ok' : 'chip-warn'}`}>{txn.status}</span></p>
+              <p className="txn-amount">KES {txn.amount} · <span className={`admin-chip ${paymentSucceeded(txn.status) ? 'chip-ok' : 'chip-warn'}`}>{txn.status}</span></p>
               <p className="txn-date">{new Date(txn.created_at).toLocaleString()}</p>
             </div>
           ))}
