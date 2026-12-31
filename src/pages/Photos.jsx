@@ -84,7 +84,7 @@ export default function Photos() {
       // PERF: resize + compress before upload (1200px longest edge).
       const resized = await resizeImage(file, 1200, 0.85);
 
-      const storageFilePath = `${userId}/${slot.type}_${Date.now()}.jpg`;
+      const storageFilePath = `${userId}/${slot.type}_${crypto.randomUUID()}.jpg`;
 
       const { error: uploadError } = await supabase.storage
         .from('user-photos')
@@ -104,6 +104,24 @@ export default function Photos() {
           photo_url: publicUrl,
           display_order: slot.type === 'facial' ? 1 : 2,
         }, { onConflict: 'user_id,photo_type' });
+      if (!dbError) {
+        const verified = await supabase.functions.invoke('verify-photo', { body: { photo_type: slot.type } });
+        if (verified.error || verified.data?.verified !== true) {
+          const previousUrl = photos[slot.type];
+          if (previousUrl) {
+            await supabase.from('photos').upsert({
+              user_id: userId,
+              photo_type: slot.type,
+              photo_url: previousUrl,
+              display_order: slot.type === 'facial' ? 1 : 2,
+            }, { onConflict: 'user_id,photo_type' });
+          }
+          setError('That file is not a JPEG, PNG, or WebP image.');
+          setUploadingSlot(null);
+          setSlotStates(prev => ({ ...prev, [slot.type]: 'failed' }));
+          return;
+        }
+      }
       if (dbError) {
         // The row was not saved, so the file just uploaded is unused; the old photo stays untouched.
         try {

@@ -16,6 +16,7 @@ import Login from './pages/Login'
 import VerifyCode from './pages/VerifyCode'
 import ForgotPassword from './pages/ForgotPassword'
 import ResetPassword from './pages/ResetPassword'
+import AcceptTerms from './pages/AcceptTerms'
 
 // PERF: route-level code splitting. The landing/marketing routes stay
 // eager (fast first paint for visitors); the 12 authenticated app
@@ -114,6 +115,7 @@ function App() {
         <Route path='/verify-code' element={<VerifyCode />} />
         <Route path='/forgot-password' element={<ForgotPassword />} />
         <Route path='/reset-password' element={<ResetPassword />} />
+        <Route path='/accept-terms' element={<AuthGuard><AcceptTerms /></AuthGuard>} />
         <Route path='/profile-setup' element={<AuthGuard><Suspense fallback={<RouteFallback />}><ProfileSetup mode="basics" /></Suspense></AuthGuard>} />
         <Route path='/profile-contact' element={<AuthGuard><Suspense fallback={<RouteFallback />}><ProfileSetup mode="contact" /></Suspense></AuthGuard>} />
         <Route path='/setup' element={<AuthGuard><Suspense fallback={<RouteFallback />}><Setup /></Suspense></AuthGuard>} />

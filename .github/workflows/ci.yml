@@ -176,5 +176,14 @@ jobs:
       - name: Password and body-limit tests
         run: npm run test:password-body
 
+      - name: CSP tests
+        run: npm run test:csp
+
+      - name: Photo verification tests
+        run: npm run test:photo-verification
+
+      - name: Terms gate tests
+        run: npm run test:terms-gate
+
       - name: Denial logging and HTTP method tests
         run: npm run test:denials-methods
