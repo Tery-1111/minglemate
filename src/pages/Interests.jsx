@@ -31,8 +31,11 @@ export default function Interests() {
     async function prefill() {
       const { data: { session } } = await supabase.auth.getSession()
       if (!session) { navigate('/login'); return }
-      const { data: rows } = await supabase.rpc('my_profile')
-      const profile = Array.isArray(rows) ? rows[0] : rows
+      const { data: profile } = await supabase
+        .from('users')
+        .select('interests')
+        .eq('id', session.user.id)
+        .single()
       setSelected(Array.isArray(profile?.interests) ? profile.interests : [])
       setLoaded(true)
     }

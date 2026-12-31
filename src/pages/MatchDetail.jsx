@@ -247,6 +247,13 @@ export default function MatchDetail() {
             <p key={prompt.id} className="md-prompt"><strong>{prompt.question}</strong> {prompt.answer}</p>
           ))}
 
+          {profile.relationship === 'connected' && profile.campus && (
+            <p className="md-campus">{profile.campus}</p>
+          )}
+          {profile.relationship === 'connected' && profile.residence_type && (
+            <p className="md-residence">{profile.residence_type.replace(/_/g, ' ')}</p>
+          )}
+
           {profile.relationship === 'connected' && profile.interests && profile.interests.length > 0 && (
             <div className="md-interests rise-in" style={{ animationDelay: '140ms' }}>
               {profile.interests.slice(0, 6).map(tag => (

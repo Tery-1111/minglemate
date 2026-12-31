@@ -3,9 +3,11 @@
 -- Re-runnable. Does not delete existing bios or prompt answers.
 -- Production copy: supabase/sql/production/20261231260000_production_relationship_visibility.sql
 --
--- Owner decision: Discover displays only face photo, first name, and age.
---   Campus and residence visibility, and whether bio stays optional, are
---   waiting on further owner details and are not finalised here.
+-- Owner decisions:
+--   Discover displays only face photo, first name, and age.
+--   Campus and residence type are visible only after a connection.
+--   Bio is required to finish onboarding: trimmed length at least 50,
+--   the same rule as before phase 0b. Contact-info validation still applies.
 --   Full-body photo unlocks only for an established connection.
 --   Bio max length stays 300 (existing bio_max_300). Prompt answers stay 280.
 --
@@ -204,16 +206,16 @@ revoke all on function public.guard_display_name() from public, anon, authentica
 drop policy if exists "Allow public read access for active profiles" on public.users;
 drop policy if exists "Users can read paired users profiles" on public.users;
 
-revoke select (bio, profile_prompts, campus_id, residence_type, interests) on public.users from public, anon, authenticated;
+-- Keep the phase 0b column revokes. Campus, residence, and interests stay
+-- selectable on the caller's own row; other users' rows are closed below.
+revoke select (bio, profile_prompts) on public.users from public, anon, authenticated;
 
 drop view if exists public.profiles_public;
 create view public.profiles_public
 with (security_invoker = true) as
 select
-  id,
-  public.profile_first_name(full_name) as first_name,
-  age,
-  profile_status
+  id, full_name, age, gender, interests, campus_id, residence_type,
+  profile_status, section1_complete, created_at
 from public.users;
 
 revoke all on public.profiles_public from anon, authenticated, public;
@@ -279,6 +281,8 @@ begin
     'first_name', public.profile_first_name(target.full_name),
     'age', target.age,
     'interests', target.interests,
+    'campus', (select c.name from public.campuses c where c.id = target.campus_id),
+    'residence_type', target.residence_type,
     'bio', case when not coalesce(target.bio_flagged, false) then target.bio else null end,
     'profile_prompts', case when not coalesce(target.prompts_flagged, false) then target.profile_prompts else null end
   );
@@ -678,3 +682,116 @@ revoke all on function public.admin_clear_profile_text_flag(uuid, text) from pub
 grant execute on function public.admin_user_detail(uuid, text[], text) to authenticated, service_role;
 grant execute on function public.admin_flagged_profile_text() to authenticated, service_role;
 grant execute on function public.admin_clear_profile_text_flag(uuid, text) to authenticated, service_role;
+
+-- ------------------------------------------------------------
+-- 8. Restore the pre-phase-0b onboarding bio rule.
+--    Trimmed bio must be at least 50 characters. Already active or
+--    paused profiles are not sent back through onboarding if that
+--    bio is missing; handling of those accounts is not finalised.
+-- ------------------------------------------------------------
+create or replace function public.onboarding_missing_row(r public.users)
+returns text[]
+language plpgsql
+stable
+security definer
+set search_path = public, auth
+as $fn$
+declare
+  m text[] := '{}'::text[];
+begin
+  if auth.uid() is not null and auth.uid() is distinct from r.id then
+    raise exception 'not allowed to evaluate another user' using errcode = 'insufficient_privilege';
+  end if;
+
+  if not exists (select 1 from auth.users a where a.id = r.id and a.email_confirmed_at is not null) then
+    m := array_append(m, 'email_confirmed'::text);
+  end if;
+
+  if nullif(btrim(coalesce(r.full_name, '')), '') is null then m := array_append(m, 'full_name'::text); end if;
+  if r.age is null or r.age < 18 then m := array_append(m, 'age'::text); end if;
+  if r.gender is null or r.gender not in ('male', 'female') then m := array_append(m, 'gender'::text); end if;
+  if nullif(btrim(coalesce(r.residence_type, '')), '') is null then m := array_append(m, 'residence_type'::text); end if;
+  if r.campus_id is null then m := array_append(m, 'campus'::text); end if;
+  if coalesce(array_length(r.interests, 1), 0) < 3 then m := array_append(m, 'interests'::text); end if;
+  if r.section1_complete is not true then m := array_append(m, 'section1'::text); end if;
+  if char_length(btrim(coalesce(r.bio, ''))) < 50 then m := array_append(m, 'bio'::text); end if;
+  if nullif(btrim(coalesce(r.phone, '')), '') is null then m := array_append(m, 'phone'::text); end if;
+  if nullif(btrim(coalesce(r.whatsapp_number, '')), '') is null then m := array_append(m, 'whatsapp_number'::text); end if;
+
+  if not exists (select 1 from public.photos p
+                  where p.user_id = r.id and p.photo_type = 'facial'
+                    and nullif(btrim(coalesce(p.photo_url, '')), '') is not null) then
+    m := array_append(m, 'photo_facial'::text);
+  end if;
+  if not exists (select 1 from public.photos p
+                  where p.user_id = r.id and p.photo_type = 'full_body'
+                    and nullif(btrim(coalesce(p.photo_url, '')), '') is not null) then
+    m := array_append(m, 'photo_full_body'::text);
+  end if;
+
+  return m;
+end;
+$fn$;
+
+create or replace function public.onboarding_status()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, auth
+as $fn$
+declare
+  r public.users;
+  m text[];
+  nxt text;
+begin
+  if auth.uid() is null then
+    raise exception 'not signed in' using errcode = '28000';
+  end if;
+
+  select * into r from public.users where id = auth.uid();
+  if not found then
+    return jsonb_build_object('complete', false, 'active', false, 'next_step', 'no_profile_row',
+                              'missing', '[]'::jsonb, 'steps', '[]'::jsonb, 'profile_status', null);
+  end if;
+
+  m := public.onboarding_missing_row(r);
+
+  -- Already activated under the phase 0b rule. Do not lock the account
+  -- out of the app solely because the restored bio rule is unmet.
+  if coalesce(r.profile_status, 'incomplete') in ('active', 'paused') then
+    m := array_remove(m, 'bio');
+  end if;
+
+  nxt := case
+    when cardinality(m) = 0 then null
+    when m[1] = 'email_confirmed' then 'verify_email'
+    when m[1] in ('full_name', 'age', 'gender', 'residence_type', 'campus') then 'basics'
+    when m[1] = 'interests' then 'interests'
+    when m[1] = 'section1' then 'section1'
+    when m[1] in ('bio', 'phone', 'whatsapp_number') then 'contact'
+    else 'photos'
+  end;
+
+  return jsonb_build_object(
+    'complete', cardinality(m) = 0,
+    'active', r.profile_status = 'active',
+    'profile_status', r.profile_status,
+    'next_step', nxt,
+    'missing', to_jsonb(m),
+    'steps', jsonb_build_array(
+      jsonb_build_object('key', 'verify_email', 'done', not (m && array['email_confirmed']::text[])),
+      jsonb_build_object('key', 'basics', 'done', not (m && array['full_name', 'age', 'gender', 'residence_type', 'campus']::text[])),
+      jsonb_build_object('key', 'interests', 'done', not (m && array['interests']::text[])),
+      jsonb_build_object('key', 'section1', 'done', not (m && array['section1']::text[])),
+      jsonb_build_object('key', 'contact', 'done', not (m && array['bio', 'phone', 'whatsapp_number']::text[])),
+      jsonb_build_object('key', 'photos', 'done', not (m && array['photo_facial', 'photo_full_body']::text[]))
+    )
+  );
+end;
+$fn$;
+
+revoke all on function public.onboarding_missing_row(public.users) from public, anon;
+revoke all on function public.onboarding_status() from public, anon;
+grant execute on function public.onboarding_missing_row(public.users) to authenticated, service_role;
+grant execute on function public.onboarding_status() to authenticated, service_role;

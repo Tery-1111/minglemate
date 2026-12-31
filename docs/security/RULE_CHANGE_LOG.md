@@ -1,0 +1,273 @@
+# Rule change log
+
+This log covers the admin and visibility work shipped on 2026-12-31:
+
+- PR #46, phase 0 security, merged and live
+- PR #49, phase 0b structured profile, merged and live
+- PR #47, phase 1 RBAC, merged and live
+- PR #51, phase 2 moderation, merged and live
+- PR #52, phase 3 dashboard, merged and live
+- PR #53, phase 4 payments, merged and live
+- PR #54, phase 5 content, merged and live
+- PR #55, relationship visibility, open and not applied to production
+
+Each entry states the behaviour first, then the object name and the PR.
+
+## A. Pre-existing rules that were changed or removed
+
+### PR #46 — phase 0 security
+
+1. Signed-in users could insert their own token-purchase rows. They can now only read those rows. Inserts are limited to the service role.
+   - Objects: policy `Users can insert own token purchases` dropped; grants on `public.token_purchases`.
+
+2. Signed-in users could insert gift-transaction rows. They can now only read those rows. Inserts are limited to the service role.
+   - Objects: policy `Users can insert gift transactions` dropped; grants on `public.gift_transactions`.
+
+3. Signed-in users could write payment rows. Client insert, update, and delete on payments are revoked.
+   - Object: grants on `public.payments`.
+
+4. A user could update payment-related fields on their match signal. Clients may now update only `is_interested`. Other signal updates are rejected by a trigger.
+   - Objects: grants on `public.match_signals`; function and trigger `guard_match_signals_payment_fields` / `trg_guard_match_signals_payment_fields`; policy `Allow users to handle their own signals` recreated so a user can update only their own signal row.
+
+5. Signed-in users could write app settings, system alerts, and notifications. Those writes are revoked. Signed-in users can still read notifications.
+   - Objects: grants on `public.app_settings`, `public.system_alerts`, `public.notifications`.
+
+6. Any signed-in user could read every photo row. A user can now read another person's photos only when `can_view_user_photos` allows it: self, a Section 2 partner, or a current Discover candidate. Phase 5 later added the hidden-photo check to that same function.
+   - Objects: policy `Users can read all photos` dropped; policy `photos_select_authorized` created on `public.photos`.
+
+7. Any signed-in user could read the user-photo grid. The same `can_view_user_photos` check now applies.
+   - Objects: policy `Authenticated users can view user grid photos` dropped; policy `user_photos_select_authorized` created on `public.user_photos`.
+
+8. A report could be filed after a non-bot message or a contact unlock. A report can now also be filed when the two users are paired, including when the only messages are bot prompts.
+   - Object: policy `reports_insert_after_contact` on `public.reports`.
+
+9. Message inserts already required the sender to be the signed-in user. The insert policy now also requires `is_bot = true`, a pairing, no block, and a conversation that is not locked or unmatched. A trigger rejects any non-bot insert.
+   - Objects: policy `messages_insert_own_sender`; function and trigger `enforce_bot_only_messages` / `trg_enforce_bot_only_messages`.
+
+10. Anonymous clients could insert or delete messages. Those grants are revoked.
+    - Object: grants on `public.messages`.
+
+11. The messages `is_bot` default is set to false.
+    - Object: column default on `public.messages.is_bot`.
+
+12. Legacy admin functions that did not check `admin_users` are no longer executable by clients. `admin_update_user_status` is also revoked from the service role. `get_admin_match_stats` is revoked from clients.
+    - Objects: `public.admin_update_user_status(uuid, text)`, `public.get_admin_match_stats()`.
+
+13. Public functions that had a mutable search path are pinned to `public`. Trigger functions are no longer executable by `anon` or `authenticated`.
+    - Objects: public functions and trigger functions present at apply time, including `handle_new_user`, `grant_initial_free_trial`, and `rls_auto_enable` when those functions exist.
+
+14. The `check-admin` Edge Function previously answered whether the caller matched `ADMIN_UUID`. The deployed source in this PR returns HTTP 410 and `isAdmin: false`. Admin membership is `am_i_admin()`.
+    - Object: `supabase/functions/check-admin/index.ts`.
+
+15. The admin screen no longer calls the admin list RPCs until the server-side admin check succeeds. Chat no longer offers a free-text send, retry, or discard path; the remaining conversation UI is the guided bot flow.
+    - Objects: `src/pages/Admin.jsx`, `src/pages/Chat.jsx`.
+
+### PR #49 — phase 0b structured profile
+
+16. Other users could read `bio` from `profiles_public`. The view no longer includes `bio`. It still includes full name, age, gender, interests, campus, residence type, profile status, Section 1 completion, and created time.
+    - Object: view `public.profiles_public`.
+
+17. Signed-in users could select `bio` and `profile_prompts` on `public.users`. Those column reads are revoked. The owner still reads them through `my_profile()`.
+    - Object: column grants on `public.users`.
+
+18. The active-profile read policy applied to the public role, including anonymous callers. It now applies only to signed-in users, and still allows a signed-in user to read granted columns of every active profile.
+    - Object: policy `Allow public read access for active profiles` on `public.users`.
+
+19. A signed-in user could update their own bio. Bio updates from the client are revoked, and the display-name trigger rejects a client bio change.
+    - Objects: update grant on `public.users.bio`; function and trigger `guard_display_name` / `trg_guard_display_name`.
+
+20. A display name could be saved without the new character checks. A changed name must be 2 to 60 characters, use the allowed letter pattern, and must not contain a URL, `@`, or a run of 7 or more digits. `looking_for`, when set, must be one of the four predefined choices.
+    - Object: `public.guard_display_name()`.
+
+21. Onboarding required a trimmed bio of at least 50 characters. That bio check was removed from the missing-item list, and the contact step no longer treated bio as required.
+    - Objects: `public.onboarding_missing_row(public.users)`, `public.onboarding_status()`.
+
+22. Match detail and match cards stopped selecting or showing bio. Profile editing stopped writing bio and showed an existing bio as private. Profile setup stopped requiring or saving a bio, and added the display-name character check. The onboarding contact label no longer mentions bio.
+    - Objects: `src/pages/MatchDetail.jsx`, `src/pages/Matches.jsx`, `src/pages/Profile.jsx`, `src/pages/ProfileSetup.jsx`, `src/lib/onboarding.js`.
+
+23. Signed-in users could read report rows, including report text. Client select on reports is revoked.
+    - Object: grant on `public.reports`.
+
+### PR #47 — phase 1 RBAC
+
+24. Admin access was membership in `admin_users` with no role split. Each admin row now has a role: `super_admin`, `support`, or `moderator`. The owner account is set to `super_admin`. Rows with no role become `support`.
+    - Object: `public.admin_users.role`.
+
+25. An admin RPC could run at aal1. Privileged admin RPCs now require aal2. `am_i_admin()` still reports membership at aal1 and tells the admin screen when MFA is required.
+    - Objects: `public.admin_has_permission(text)`, `public.admin_require_permission(text)`, `public.am_i_admin()`.
+
+26. `is_admin()` and `am_i_admin()` are recreated. `am_i_admin()` now returns the role, assurance level, and whether MFA is still required.
+    - Objects: `public.is_admin()`, `public.am_i_admin()`.
+
+27. Existing admin RPCs are recreated so each one checks a permission instead of membership alone. Support can read users, user detail, payments, and the dashboard. A moderator can read users, user detail, reports, and the dashboard, and can moderate reports. Only a super admin has the unrestricted permission set.
+    - Objects: `admin_overview`, `admin_add_campus`, `admin_set_campus_active`, `admin_set_campus_matching`, `admin_users_list`, `admin_user_detail`, `admin_matches_list`, `admin_reports_list`, `admin_set_maintenance_message`.
+
+28. User detail previously returned bio to any admin who could open the record. Phase 1 still returns bio in that profile object. The later bio restriction is in PR #55, not in this PR.
+    - Object: `public.admin_user_detail(uuid, text[], text)`.
+
+29. Audit rows could be updated or deleted, and the old foreign key tied them to a current admin row. Audit rows are append-only. Updates and deletes are revoked, including from the service role. The admin foreign key is dropped so a log row survives admin removal.
+    - Objects: `public.admin_audit_log`; function and trigger `admin_audit_log_immutable` / `trg_admin_audit_log_immutable`.
+
+30. The match generator is updated in this PR. The SQL permission change is the admin RPC gate above.
+    - Object: `supabase/functions/match-generator/index.ts`.
+
+31. The admin screen adds MFA enrollment and challenge, role management, and an audit view. Tabs are shown by role.
+    - Object: `src/pages/Admin.jsx`.
+
+### PR #51 — phase 2 moderation
+
+32. Discover previously returned up to 5 candidates by the earlier eligibility rules. The recreated function also excludes suspended, paused, and restricted accounts, both as the viewer and as the candidate. It still returns id, full name, and age.
+    - Object: `public.discover_candidates()`.
+
+33. Message inserts already required bot-only paired sends. The recreated insert policy also rejects a send when either account is restricted.
+    - Object: policy `messages_insert_own_sender` on `public.messages`.
+
+34. The admin user list gains suspended and restricted filters.
+    - Object: `public.admin_users_list(...)`.
+
+35. The match generator skips restricted users.
+    - Object: `supabase/functions/match-generator/index.ts`.
+
+36. The admin screen adds restrict, suspend, and reactivate actions, plus suspended and restricted filters. Settings adds an appeal form and a support email link.
+    - Objects: `src/pages/Admin.jsx`, `src/pages/Settings.jsx`.
+
+### PR #52 — phase 3 dashboard
+
+37. No pre-existing access rule is changed in the phase 3 SQL. The new dashboard function is listed in section B. The admin screen adds the dashboard view.
+    - Object: `src/pages/Admin.jsx`.
+
+### PR #53 — phase 4 payments
+
+38. No pre-existing payment settlement rule is changed. The new admin payment functions are listed in section B. Reconciliation can only clear a refund-review flag, and only a super admin or the service role may do that.
+    - Object: `public.admin_reconcile_payment(uuid, text, text)`.
+
+39. The admin screen adds payment lists, receipts, the review queue, entitlement history, and the reconcile action.
+    - Object: `src/pages/Admin.jsx`.
+
+### PR #54 — phase 5 content
+
+40. Photo visibility still used self, Section 2 partner, or Discover candidate. The recreated function also hides every photo of a user when any of that user's photos is marked hidden.
+    - Object: `public.can_view_user_photos(text)`.
+
+41. Section 1 and Section 2 screens load the published question bank and fall back to the built-in questions if the load fails.
+    - Objects: `src/pages/Section1.jsx`, `src/pages/Section2.jsx`, `src/lib/questionnaire.js`.
+
+42. The app shows an active announcement banner. The admin settings tab can publish a predefined announcement, toggle feature flags, edit platform settings, and hide a reported user's photos.
+    - Objects: `src/App.jsx`, `src/pages/Admin.jsx`.
+
+### PR #55 — relationship visibility, not applied
+
+43. A signed-in user could read granted columns of every active profile, including full name, interests, campus, and residence type. Those other-user row reads are closed. A user can still read their own row. Other profiles are returned only by `get_profile_for_viewer`.
+    - Objects: policies `Allow public read access for active profiles` and `Users can read paired users profiles` dropped on `public.users`.
+
+44. Discover returned id, full name, and age. It now returns id, first name, and age. The first name is the first word of `full_name`.
+    - Object: `public.discover_candidates()`.
+
+45. Photo access was all-or-nothing for a viewer who passed `can_view_user_photos`. A Discover viewer can now read only a facial photo. A connected user can read facial and full-body photos. A block denies both. Hidden photos stay hidden from other users.
+    - Objects: `public.can_view_user_photos(text)` recreated to mean facial access; policies `photos_select_authorized` and `user_photos_select_authorized`; storage policy `user_photos_authorized_read`.
+
+46. A Section 2 partner could read the other person's answers whenever the pair was connected. The other person's answers are now readable only when both people have answered all 20 questions. A block still denies the read. A user can still read their own answers.
+    - Object: policy `section2_responses_select_own_or_partner` on `public.section2_responses`.
+
+47. Phase 0b blocked client bio writes. The owner may update bio again. A new or changed bio must be at most 300 characters and must pass the contact-info check. The same contact-info check applies to prompt answers. Prompt answers stay limited to 280 characters and 3 prompts.
+    - Objects: update grant on `public.users.bio`; `public.guard_display_name()`.
+
+48. Phase 0b removed the onboarding bio requirement. Onboarding again requires a trimmed bio of at least 50 characters, the rule that existed before phase 0b. The contact screen again requires that bio and saves it.
+    - Objects: `public.onboarding_missing_row(public.users)`, `public.onboarding_status()`, `src/pages/ProfileSetup.jsx`, `src/lib/onboarding.js`.
+
+49. User detail returned bio to support and moderators. Those roles no longer receive bio or prompt answers. A super admin receives them only when the request includes the `bio` category and a reason of at least 4 characters.
+    - Object: `public.admin_user_detail(uuid, text[], text)`.
+
+50. Discover, matches, match detail, chat, messages, force connect, match celebration, and payment now ask `get_profile_for_viewer` and show the first name. Match cards and the opened-match header show the facial photo. The full-body photo is shown on the Section 2 comparison when the database returns it. Profile editing can save a bio again.
+    - Objects: `src/pages/Discover.jsx`, `src/pages/Matches.jsx`, `src/pages/MatchDetail.jsx`, `src/pages/Chat.jsx`, `src/pages/Messages.jsx`, `src/pages/ForceConnect.jsx`, `src/pages/MatchCelebration.jsx`, `src/pages/Payment.jsx`, `src/pages/Profile.jsx`, `src/components/Section2Comparison.jsx`.
+
+## B. New rules created
+
+### PR #46
+
+1. Payment callbacks can record an IntaSend invoice once. Clients cannot read or write that record.
+   - Object: table `public.intasend_webhook_events`.
+2. The IntaSend webhook verifies the callback and records the event.
+   - Objects: `supabase/functions/intasend-webhook/index.ts`, `supabase/functions/intasend-webhook/verify.js`.
+3. Reports gain a `created_at` column when it is missing.
+   - Object: `public.reports.created_at`.
+
+### PR #49
+
+4. No new access object is created. The phase recreates existing profile, onboarding, and report rules listed in section A.
+
+### PR #47
+
+5. Admin actions are allowed or denied by role and permission, and only at aal2.
+   - Objects: `public.admin_has_permission(text)`, `public.admin_require_permission(text)`, `public.admin_current_role()`, `public.admin_jwt_role()`, `public.admin_jwt_aal()`.
+6. Admin actions write an audit row with action, target, before and after state, reason, and result.
+   - Object: `public.admin_write_audit(...)`.
+7. Repeated admin calls are rate-limited.
+   - Objects: `public.admin_rate_limit(text, integer)`, table `public.admin_rpc_rate`.
+8. Denied admin attempts can be recorded separately from the main audit log.
+   - Object: table `public.admin_denied_audit`.
+9. A super admin can list roles, change a role with a reason, and read the audit log.
+   - Objects: `public.admin_list_roles()`, `public.admin_set_role(uuid, text, text)`, `public.admin_audit_list(integer, integer)`.
+
+### PR #51
+
+10. A restriction, suspension, or warning can be recorded against a user. Clients cannot read or write that table directly.
+    - Object: table `public.user_sanctions`.
+11. A restricted or suspended account is treated as restricted.
+    - Object: `public.user_is_restricted(uuid)`.
+12. Moderators can work a report queue, update a report, sanction a user, reactivate a user, and read a user timeline.
+    - Objects: `admin_reports_queue`, `admin_report_update`, `admin_sanction_user`, `admin_reactivate_user`, `admin_user_timeline`.
+13. A signed-in user can submit an appeal and read their own appeals.
+    - Objects: table `public.moderation_appeals`; policies `appeals_insert_own` and `appeals_select_own`; function `public.submit_moderation_appeal(text)`.
+14. Reports gain category, evidence, status, assignee, notes, and decision columns when those columns are missing.
+    - Object: `public.reports`.
+
+### PR #52
+
+15. An admin with dashboard permission can read dashboard metrics.
+    - Object: `public.admin_dashboard_metrics()`.
+
+### PR #53
+
+16. Payment readers can list payments, receipts, the review queue, and one user's entitlement history.
+    - Objects: `admin_payments_list`, `admin_payment_receipts_list`, `admin_payment_review_list`, `admin_entitlement_history`.
+17. A super admin can clear a refund-review flag with a reason. The action does not move money.
+    - Object: `public.admin_reconcile_payment(uuid, text, text)`.
+
+### PR #54
+
+18. Published questionnaires, the active announcement, and feature flags can be read through public RPCs. The underlying tables are not client-readable.
+    - Objects: tables `questionnaire_questions`, `announcements`, `feature_flags`, `platform_settings`; functions `public_questionnaire`, `public_active_announcement`, `public_feature_flags`.
+19. A super admin can edit the questionnaire list, set an announcement, set a feature flag, and set a platform setting with a reason.
+    - Objects: `admin_questionnaire_list`, `admin_set_announcement`, `admin_set_feature_flag`, `admin_platform_settings`, `admin_set_platform_setting`.
+20. Photos gain a hidden flag. A moderator can hide a reported user's photos, and that hide is audited.
+    - Objects: `public.photos.hidden`, `public.user_photos.hidden`, `public.admin_hide_reported_content(uuid, text)`.
+
+### PR #55
+
+21. Two users are connected when they are Section 2 partners: First Connect, Force Connect, Tier 1, or Tier 2, with blocks and unmatched conversations excluded.
+    - Object: `public.users_are_connected(uuid, uuid)`.
+22. A viewer receives profile fields according to the relationship. A non-connected viewer receives only first name and age. A connected viewer also receives interests, campus name, residence type, and unflagged bio and prompts. Phone and email are not included.
+    - Object: `public.get_profile_for_viewer(uuid)`.
+23. Bio and prompt text are rejected when they contain a phone number, email, URL or domain, `@` handle, or a contact-app mention.
+    - Object: `public.profile_text_violation(text)`.
+24. Existing bios and prompt answers that fail that check are flagged and left unchanged. A flagged bio or prompt set is hidden from other users.
+    - Objects: `public.users.bio_flagged`, `public.users.prompts_flagged`.
+25. Photo access can be checked for one photo kind, and a storage object name is classified as facial or full-body from its file name.
+    - Objects: `public.can_view_user_photo(text, text)`, `public.can_read_profile_photo_object(text)`.
+26. Section 2 comparison requires both users to have 20 distinct answers numbered 1 through 20.
+    - Object: `public.section2_both_complete(uuid, uuid)`.
+27. A super admin can list flagged bios and prompts, and can clear those flags with a reason. The clear is audited.
+    - Objects: `public.admin_flagged_profile_text()`, `public.admin_clear_profile_text_flag(uuid, text)`.
+28. The first word of a full name is available as a helper.
+    - Object: `public.profile_first_name(text)`.
+
+## PR #55 items left for owner confirmation
+
+These are in the open PR and are not production changes yet.
+
+1. NEEDS OWNER CONFIRMATION: already active or paused profiles are not sent back through onboarding when the restored bio rule is unmet. Live count on 2026-12-31: 0 active users have a trimmed bio shorter than 50 characters. Handling of any such account remains unconfirmed.
+2. NEEDS OWNER CONFIRMATION: a signed-in user who is not connected can receive another active, non-blocked user's first name and age even when that person is not in the current Discover five.
+3. NEEDS OWNER CONFIRMATION: closing other-user row reads also stops direct reads of another user's gender, looking-for value, profile status, and created time. The visibility spec required the direct API to stop returning the restricted fields. It did not separately name those columns.
+4. NEEDS OWNER CONFIRMATION: blocked-user lists may show "Unknown user" because the other user's row is no longer readable.
+5. NEEDS OWNER CONFIRMATION: campus is returned to a connection as the campus name, not the campus id.

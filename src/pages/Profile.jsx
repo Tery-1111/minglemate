@@ -296,7 +296,7 @@ export default function Profile() {
 
         {editing ? (
           <div className="profile-edit-form">
-            <label className="profile-field-label">Bio (optional)</label>
+            <label className="profile-field-label">Bio</label>
             <textarea
               className="prompt-answer-input"
               value={form.bio}
@@ -413,7 +413,6 @@ export default function Profile() {
         ) : (
           <>
             {user?.bio && <p className="profile-bio">{user.bio}</p>}
-            {user?.bio_flagged && <p className="profile-bio">Your bio is hidden from other users until a super admin reviews it.</p>}
             {user?.looking_for && (
               <p className="profile-residence">
                 💫 {LOOKING_FOR_OPTIONS.find(o => o.value === user.looking_for)?.label || user.looking_for}

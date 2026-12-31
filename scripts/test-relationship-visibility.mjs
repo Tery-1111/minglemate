@@ -44,6 +44,7 @@ await db.exec(`
   create or replace function auth.role() returns text language sql stable as $$
     select coalesce(nullif(current_setting('request.jwt.claim.role', true), ''), 'authenticated')
   $$;
+  create table auth.users (id uuid primary key, email_confirmed_at timestamptz);
   create table public.users (
     id uuid primary key, email text, full_name text, age integer, gender text,
     campus_id uuid, residence_type text, bio text, interests text[] default '{}',
@@ -119,6 +120,11 @@ await db.exec(`
     values (auth.uid(), p_target_user, p_action, p_action, p_reason, p_result);
   end $$;
 
+  insert into auth.users (id, email_confirmed_at)
+  select id, now() from (values
+    ('${VIEWER}'::uuid), ('${TARGET}'::uuid), ('${TIER1}'::uuid), ('${TIER2}'::uuid),
+    ('${FIRST}'::uuid), ('${FORCE}'::uuid), ('${MOD}'::uuid), ('${SUPPORT}'::uuid), ('${OWNER}'::uuid)
+  ) as ids(id);
   insert into public.users (id, email, full_name, age, gender, campus_id, residence_type, bio, interests, profile_prompts) values
     ('${VIEWER}', 'v@example.com', 'Vera Njeri', 21, 'female', null, 'with_family', 'Viewer bio', array['Art','Film','Chess'], '[]'),
     ('${TARGET}', 't@example.com', 'Brian Otieno', 22, 'male', null, 'campus_hostel', 'Likes hiking', array['Coding','Reading','Music'], '[{"id":"green-flag","answer":"Kindness"}]'),
@@ -143,7 +149,7 @@ await db.exec(`
   insert into public.admin_users (user_id, role) values
     ('${OWNER}', 'super_admin'), ('${MOD}', 'moderator'), ('${SUPPORT}', 'support');
   grant usage on schema public, storage to authenticated, service_role;
-  grant select (id, full_name, age, gender, campus_id, residence_type, bio, interests, profile_prompts, profile_status, looking_for, created_at) on public.users to authenticated;
+  grant select (id, full_name, age, gender, campus_id, residence_type, bio, interests, profile_prompts, profile_status, section1_complete, looking_for, created_at) on public.users to authenticated;
   grant update (bio, residence_type, looking_for, interests, profile_prompts) on public.users to authenticated;
   grant select on public.photos, public.user_photos, public.section2_responses, storage.objects to authenticated;
   alter table public.users enable row level security;
@@ -193,19 +199,16 @@ let campusRows = null
 try { campusRows = await asUser(VIEWER, () => db.query(`select campus_id, residence_type from public.users where id = $1`, [TARGET])) } catch (e) { campusDenied = e }
 check('Discover viewer cannot select campus or residence from users', (campusDenied && /permission denied/i.test(campusDenied.message)) || campusRows?.rows?.length === 0, campusDenied?.message || JSON.stringify(campusRows?.rows))
 
-let interestDenied = null
-let interestRows = null
-try { interestRows = await asUser(VIEWER, () => db.query(`select interests from public.users where id = $1`, [TARGET])) } catch (e) { interestDenied = e }
-check('Discover viewer cannot select interests from users', (interestDenied && /permission denied/i.test(interestDenied.message)) || interestRows?.rows?.length === 0, interestDenied?.message || JSON.stringify(interestRows?.rows))
+const otherPublic = await asUser(VIEWER, () => db.query(`select id, campus_id, residence_type, interests, full_name from public.profiles_public where id = $1`, [TARGET]))
+check('Discover viewer cannot read another user through profiles_public', otherPublic.rows.length === 0, JSON.stringify(otherPublic.rows))
 
-const publicCols = await db.query(`select column_name from information_schema.columns where table_name = 'profiles_public'`)
-check('profiles_public has no bio, campus, residence, surname, or interests',
-  !publicCols.rows.some(r => ['bio', 'campus_id', 'residence_type', 'full_name', 'profile_prompts', 'interests'].includes(r.column_name)))
+const otherCampus = await asUser(VIEWER, () => db.query(`select campus_id, residence_type, interests from public.users where id = $1`, [TARGET]))
+check('Discover viewer cannot read another user campus, residence, or interests from users', otherCampus.rows.length === 0, JSON.stringify(otherCampus.rows))
 
 const viewed = await asUser(VIEWER, () => db.query(`select public.get_profile_for_viewer($1) as p`, [TARGET]))
 const profile = viewed.rows[0].p
 check('Discover viewer RPC returns only first name and age',
-  profile && profile.first_name === 'Brian' && profile.age === 22 && profile.interests == null && profile.bio == null && profile.profile_prompts == null && profile.campus_id == null && profile.residence_type == null,
+  profile && profile.first_name === 'Brian' && profile.age === 22 && profile.interests == null && profile.bio == null && profile.profile_prompts == null && profile.campus == null && profile.campus_id == null && profile.residence_type == null,
   JSON.stringify(profile))
 
 const facial = await asUser(VIEWER, () => db.query(`select photo_type from public.photos where user_id = $1`, [TARGET]))
@@ -223,7 +226,9 @@ check('Discover viewer can fetch the facial image via storage check', storageFac
 async function connectedCanSee(partnerId, label) {
   const row = await asUser(VIEWER, () => db.query(`select public.get_profile_for_viewer($1) as p`, [partnerId]))
   const p = row.rows[0].p
-  check(`${label} receives bio, prompts, and interests`, p?.relationship === 'connected' && typeof p.bio === 'string' && Array.isArray(p.profile_prompts) && Array.isArray(p.interests), JSON.stringify(p))
+  check(`${label} receives bio, prompts, interests, campus, and residence`,
+    p?.relationship === 'connected' && typeof p.bio === 'string' && Array.isArray(p.profile_prompts) && Array.isArray(p.interests) && p.residence_type === 'campus_hostel',
+    JSON.stringify(p))
   const photos = await asUser(VIEWER, () => db.query(`select photo_type from public.photos where user_id = $1 order by photo_type`, [partnerId]))
   // Partners in this fixture have no photo rows except TARGET. Check the helper instead.
   const allowed = await asUser(VIEWER, () => db.query(`select public.can_view_user_photo($1, 'full_body') as ok`, [partnerId]))
@@ -251,7 +256,17 @@ check('Section 2 answers open when both have 20', complete.rows.length === 20, S
 
 await db.query(`insert into public.user_blocks (blocker_id, blocked_id) values ($1, $2)`, [VIEWER, TIER1])
 const blockedProfile = await asUser(VIEWER, () => db.query(`select public.get_profile_for_viewer($1) as p`, [TIER1]))
-check('block hides the connection profile', blockedProfile.rows[0].p == null)
+check('block hides the connection profile, including campus and residence', blockedProfile.rows[0].p == null)
+
+const shortBio = await db.query(`select public.onboarding_missing_row(u) as missing from public.users u where u.id = $1`, [VIEWER])
+check('onboarding requires a trimmed bio of at least 50 characters', (shortBio.rows[0].missing || []).includes('bio'), JSON.stringify(shortBio.rows[0].missing))
+await db.query(`update public.users set bio = $1, phone = '0712345678', whatsapp_number = '0712345678', campus_id = null where id = $2`, ['A'.repeat(50), VIEWER])
+const longBio = await db.query(`select public.onboarding_missing_row(u) as missing from public.users u where u.id = $1`, [VIEWER])
+check('a 50 character bio satisfies the restored onboarding rule', !(longBio.rows[0].missing || []).includes('bio'), JSON.stringify(longBio.rows[0].missing))
+
+await db.query(`update public.users set profile_status = 'active', bio = 'short' where id = $1`, [SUPPORT])
+const activeStatus = await asUser(SUPPORT, () => db.query(`select public.onboarding_status() as s`))
+check('an already active profile is not sent back to onboarding for a short bio', !(activeStatus.rows[0].s.missing || []).includes('bio'), JSON.stringify(activeStatus.rows[0].s))
 const blockedBody = await asUser(TIER1, () => db.query(`select public.can_view_user_photo($1, 'full_body') as ok`, [VIEWER]))
 check('block revokes full-body access the other way', blockedBody.rows[0].ok === false)
 const blockedDiscover = await asUser(VIEWER, () => db.query(`select id from public.discover_candidates()`))
