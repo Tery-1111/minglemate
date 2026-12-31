@@ -41,6 +41,12 @@ serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsFor(req) })
   }
+  if (req.method !== 'POST') {
+    return new Response(JSON.stringify({ error: 'Method not allowed' }), {
+      status: 405,
+      headers: { ...corsFor(req), 'Content-Type': 'application/json' },
+    })
+  }
   return new Response(
     JSON.stringify({
       isAdmin: false,

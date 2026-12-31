@@ -3,6 +3,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { calculateCompatibility, UserProfile } from '../_shared/compatibilityEngine.ts'
 import { areEligibleCandidates, isMatchableGender, pairKey } from '../_shared/matchingEligibility.ts'
 import { allocateTiers, MIN_ELIGIBLE_SCORE, type ScoredEdge } from '../_shared/matchingAllocation.ts'
+import { logDenial } from '../_shared/securityEvent.ts'
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL') ?? '',
@@ -134,6 +135,9 @@ serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsFor(req) })
   }
+  if (req.method !== 'POST') {
+    return json(req, { error: 'Method not allowed' }, 405)
+  }
 
   // H5 fix: only admins or the cron/service may run the generator.
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
@@ -160,6 +164,7 @@ serve(async (req) => {
       }
     }
     if (!authorized) {
+      await logDenial(null, 'match-generator', 'forbidden')
       return json(req, { error: 'Forbidden' }, 403)
     }
   }

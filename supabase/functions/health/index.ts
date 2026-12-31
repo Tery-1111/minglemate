@@ -7,7 +7,13 @@
 //   supabase functions deploy health --project-ref ifiewinipbxxfvzpzezd
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
-Deno.serve(async () => {
+Deno.serve(async (req) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    return new Response(JSON.stringify({ error: 'Method not allowed' }), {
+      status: 405,
+      headers: { 'Content-Type': 'application/json' }
+    })
+  }
   try {
     const supabase = createClient(
       Deno.env.get('SUPABASE_URL')!,

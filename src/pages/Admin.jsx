@@ -59,6 +59,7 @@ export default function Admin() {
   const [questionRows, setQuestionRows] = useState([])
   const [hideReason, setHideReason] = useState('')
   const [auditLog, setAuditLog] = useState({ total: 0, rows: [], denied: [] })
+  const [securityEvents, setSecurityEvents] = useState([])
   const [roles, setRoles] = useState([])
   const [roleForm, setRoleForm] = useState({ userId: '', role: 'support', reason: '' })
 
@@ -278,6 +279,8 @@ export default function Admin() {
     const { data, error: rpcError } = await supabase.rpc('admin_audit_list', { p_limit: 50, p_offset: 0 })
     if (rpcError) setError(rpcError.message)
     else if (data) setAuditLog({ total: data.total || 0, rows: data.rows || [], denied: data.denied || [] })
+    const events = await supabase.rpc('admin_security_events', { p_limit: 50 })
+    if (!events.error) setSecurityEvents(events.data || [])
   }
 
   async function loadRoles() {
@@ -1062,6 +1065,10 @@ export default function Admin() {
               <p className="admin-dim">{row.admin_id} · {row.target_type || 'user'} {row.target_id || row.target_user_id || ''}</p>
               <p className="admin-dim">{row.reason || '—'} · {row.created_at ? new Date(row.created_at).toLocaleString() : ''}</p>
             </div>
+          ))}
+          <h3>Security events</h3>
+          {securityEvents.map((row, index) => (
+            <p key={`${row.created_at}-${index}`} className="admin-dim">{row.function_name} · {row.reason} · {row.user_id || 'none'}</p>
           ))}
           <h3>Denied attempts</h3>
           {(auditLog.denied || []).map(row => (

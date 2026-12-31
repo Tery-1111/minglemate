@@ -1,6 +1,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { readBodyText } from '../_shared/readBody.ts'
+import { logDenial } from '../_shared/securityEvent.ts'
 
 // M7: restrict browser callers to our own origins.
 const ALLOWED_ORIGINS = [
@@ -45,11 +46,17 @@ serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsFor(req) })
   }
+  if (req.method !== 'POST') {
+    return new Response(JSON.stringify({ error: 'Method not allowed' }), {
+      headers: { ...corsFor(req), 'Content-Type': 'application/json' }, status: 405
+    })
+  }
 
   try {
     const authHeader = req.headers.get('Authorization') || ''
     const token = authHeader.replace('Bearer ', '').trim()
     if (!token) {
+      await logDenial(null, 'send-notification', 'unauthenticated')
       return new Response(JSON.stringify({ error: 'Authentication required' }), {
         headers: { ...corsFor(req), 'Content-Type': 'application/json' }, status: 401
       })
@@ -61,6 +68,7 @@ serve(async (req) => {
     )
     const { data: userData, error: authError } = await admin.auth.getUser(token)
     if (authError || !userData?.user) {
+      await logDenial(null, 'send-notification', 'invalid_session')
       return new Response(JSON.stringify({ error: 'Invalid session' }), {
         headers: { ...corsFor(req), 'Content-Type': 'application/json' }, status: 401
       })

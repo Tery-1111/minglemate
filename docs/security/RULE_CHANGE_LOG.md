@@ -356,6 +356,13 @@ NEW (owner-approved 2026-12-31 17:56 EAT). A client insert derives `campus_id` f
 2. NEW (owner-approved 2026-12-31). `initiate-payment`, `intasend-webhook`, `payment-callback`, and `send-notification` reject a body over 64 KB with HTTP 413 and a generic error. `check-admin`, `match-generator`, and `request-account-deletion` do not read a request body, so they are unchanged.
    - Object: `supabase/functions/_shared/readBody.ts`.
 
+## Denied-access logging and HTTP methods — changed and new rules
+
+1. NEW (owner-approved 2026-12-31). Denied access is recorded in `public.security_events` with user id, function name, reason, and timestamp. Users cannot read the table. It is append-only. Super admins can list it from the admin audit tab.
+   - Objects: `public.security_events`, `public.admin_require_permission`, `supabase/functions/_shared/securityEvent.ts`.
+2. CHANGED (owner-approved 2026-12-31). `initiate-payment`, `send-notification`, `match-generator`, `check-admin`, and `health` previously accepted methods they do not use. They now return HTTP 405. OPTIONS stays available for CORS. `payment-callback` and `intasend-webhook` keep their existing method behaviour. `request-account-deletion` already returned 405.
+   - Objects: the Edge Functions named above.
+
 ## Turnstile CAPTCHA — UI only
 
 No rule change. Owner-approved 2026-12-31 19:11 EAT. Confirmation-code resend now sends the Turnstile token, and each auth screen resets the widget after an attempt because the token is single-use. With no site key, submission is still allowed.
