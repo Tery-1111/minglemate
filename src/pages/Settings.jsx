@@ -30,6 +30,8 @@ export default function Settings() {
   // Logout: acknowledged immediately, guarded against double clicks.
   // We do NOT fake a logged-out screen before signOut() completes.
   const [signingOut, setSigningOut] = useState(false)
+  const [appealText, setAppealText] = useState('')
+  const [appealMsg, setAppealMsg] = useState('')
 
   useEffect(() => {
     load()
@@ -231,6 +233,33 @@ export default function Settings() {
           <span>Contact us</span>
           <span className="settings-row-arrow">→</span>
         </a>
+        <div className="settings-row settings-row-static" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
+          <span>Appeal a restriction</span>
+          <p className="settings-muted">
+            Terms section 27: email support or submit an appeal here. Include why the decision was incorrect.
+          </p>
+          <textarea
+            value={appealText}
+            onChange={e => setAppealText(e.target.value)}
+            placeholder="Explain why the restriction should be reviewed"
+            rows={3}
+          />
+          <button
+            className="admin-btn"
+            onClick={async () => {
+              const { error } = await supabase.rpc('submit_moderation_appeal', { p_body: appealText })
+              if (error) setAppealMsg(error.message)
+              else {
+                setAppealMsg('Appeal submitted. You can also email support@minglemate.app.')
+                setAppealText('')
+              }
+            }}
+          >
+            Submit appeal
+          </button>
+          <a href="mailto:support@minglemate.app?subject=Account%20appeal">Email an appeal</a>
+          {appealMsg && <p className="settings-muted">{appealMsg}</p>}
+        </div>
         <div className="settings-row settings-row-static">
           <span className="settings-muted">Version</span>
           <span className="settings-muted">{APP_VERSION}</span>

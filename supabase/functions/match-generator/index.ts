@@ -172,7 +172,7 @@ serve(async (req) => {
   // admin RPC and can no longer be cleared by the client), `profile_status` is
   // the user axis ('paused' is the user's own pause). A suspended or paused
   // account must not be selected as either side of a pair.
-  const { data: users, error: usersError } = await supabase
+  const { data: fetchedUsers, error: usersError } = await supabase
     .from('users')
     .select('id, gender, campus_id')
     .eq('section1_complete', true)
@@ -181,6 +181,12 @@ serve(async (req) => {
 
   if (usersError) {
     return json(req, { error: usersError.message }, 400)
+  }
+
+  const users = []
+  for (const row of fetchedUsers || []) {
+    const { data: restricted } = await supabase.rpc('user_is_restricted', { p_user_id: row.id })
+    if (!restricted) users.push(row)
   }
 
   const userIds = (users || []).map(user => user.id)

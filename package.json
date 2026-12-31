@@ -19,6 +19,7 @@
     "test:admin-phase0": "node scripts/test-admin-phase0-security.mjs",
     "test:structured-profile": "node scripts/test-structured-public-profile.mjs",
     "test:admin-phase1": "node scripts/test-admin-phase1-rbac.mjs",
+    "test:admin-phase2": "node scripts/test-admin-phase2-moderation.mjs",
     "sql:wp2-production": "node scripts/gen-wp2-production-sql.mjs"
   },
   "dependencies": {
