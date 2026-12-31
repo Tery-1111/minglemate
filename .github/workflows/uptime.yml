@@ -1,0 +1,47 @@
+name: Uptime
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Site returns 200
+        run: |
+          code=$(curl -sS -o /dev/null -w '%{http_code}' https://minglemate.vercel.app/)
+          test "$code" = "200"
+
+      - name: Supabase Auth health
+        env:
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "SUPABASE_ANON_KEY repo variable is not set; skipping Auth health"
+            exit 0
+          fi
+          code=$(curl -sS -o /dev/null -w '%{http_code}' \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            https://mhdjnhiqahsllbczbzpk.supabase.co/auth/v1/health)
+          test "$code" = "200"
+
+      - name: Health function
+        env:
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "SUPABASE_ANON_KEY repo variable is not set; skipping health function"
+            exit 0
+          fi
+          code=$(curl -sS -o /tmp/health.json -w '%{http_code}' \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
+            https://mhdjnhiqahsllbczbzpk.supabase.co/functions/v1/health)
+          cat /tmp/health.json
+          test "$code" = "200"
