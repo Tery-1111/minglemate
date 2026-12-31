@@ -136,3 +136,24 @@ jobs:
 
       - name: Relationship visibility tests
         run: npm run test:relationship-visibility
+
+      - name: RLS audit tests
+        run: npm run test:rls-audit
+
+      - name: Security audit item tests
+        run: npm run test:security-audit-items
+
+      - name: EXIF strip test
+        run: npm run test:exif-strip
+
+      - name: Account deletion UI tests
+        run: node scripts/test-account-deletion-ui.mjs
+
+      - name: Account deletion retry tests
+        run: node scripts/test-b1-retry.mjs
+
+      - name: Storage cleanup tests
+        run: node scripts/run-storage-tests.mjs
+
+      - name: Phone redaction tests
+        run: node scripts/test-phone-redaction.mjs

@@ -101,7 +101,7 @@ export default function PhotoUpload() {
 
       if (uploadError) {
         console.error('Upload error:', uploadError)
-        setError(uploadError.message)
+        setError('Upload failed. Please try a different image.')
         setLoading(false)
         return
       }

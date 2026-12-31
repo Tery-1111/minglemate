@@ -13,11 +13,27 @@ const ALLOWED_ORIGINS = [
 
 function corsFor(req: Request) {
   const origin = req.headers.get('Origin') || ''
-  return {
-    'Access-Control-Allow-Origin': ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
+  const headers: Record<string, string> = {
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
     Vary: 'Origin'
   }
+  // Unknown or missing Origin gets no ACAO. There is no fallback origin.
+  // Server-to-server callers send no Origin and are unaffected.
+  if (ALLOWED_ORIGINS.includes(origin)) {
+    headers['Access-Control-Allow-Origin'] = origin
+  }
+  return headers
+}
+
+function rejectUnknownOrigin(req: Request) {
+  const origin = req.headers.get('Origin')
+  if (origin && !ALLOWED_ORIGINS.includes(origin)) {
+    return new Response(JSON.stringify({ error: 'Origin not allowed' }), {
+      status: 403,
+      headers: { 'Content-Type': 'application/json', Vary: 'Origin' }
+    })
+  }
+  return null
 }
 
 // Daraja base URL. Sandbox unless MPESA_ENV=production, the same switch
@@ -53,6 +69,8 @@ function json(req: Request, status: number, body: unknown) {
 }
 
 serve(async (req) => {
+  const rejected = rejectUnknownOrigin(req)
+  if (rejected) return rejected
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsFor(req) })
   }
@@ -446,6 +464,7 @@ serve(async (req) => {
     })
 
   } catch (error) {
-    return json(req, 500, { error: error instanceof Error ? error.message : String(error) })
+    console.error('initiate-payment failed', error)
+    return json(req, 500, { error: 'Something went wrong. Please try again.' })
   }
 })

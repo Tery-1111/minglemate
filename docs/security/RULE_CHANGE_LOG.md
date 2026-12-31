@@ -9,7 +9,8 @@ This log covers the admin and visibility work shipped on 2026-12-31:
 - PR #52, phase 3 dashboard, merged and live
 - PR #53, phase 4 payments, merged and live
 - PR #54, phase 5 content, merged and live
-- PR #55, relationship visibility, open and not applied to production
+- PR #55, relationship visibility, merged in git
+- Security audit items M1, M2, M3, M5, L1, L2, L3, L4, open and not applied to production
 
 Each entry states the behaviour first, then the object name and the PR.
 
@@ -273,3 +274,31 @@ These are in the open PR and are not production changes yet.
 3. OWNER-APPROVED: gender, looking-for, profile status, and join date stay hidden from other users.
 4. OWNER-APPROVED: the blocker sees the blocked person's first name in their own block list. Only the blocker sees that name. The blocked person gets nothing.
 5. OWNER-APPROVED: campus is shown to a connection as the campus name.
+
+## Security audit items — changed pre-existing rules
+
+1. Edge Functions that received an unknown browser Origin previously answered with the production origin in `Access-Control-Allow-Origin`. They now return HTTP 403 and no allow-origin header. A request with no Origin, including the payment callback path and the match-generation cron, is unchanged.
+   - Objects: `send-notification`, `initiate-payment`, `match-generator`, `request-account-deletion`, `check-admin`, `intasend-webhook`.
+2. `check-admin` and `intasend-webhook` previously sent `Access-Control-Allow-Origin: *`. They now use the same allow list.
+   - Objects: `supabase/functions/check-admin/index.ts`, `supabase/functions/intasend-webhook/index.ts`.
+3. Unexpected Edge Function failures and photo upload failures could return internal error text to the client. The client now receives a generic message. The detail stays in the server or browser console.
+   - Objects: the Edge Functions above, `src/pages/Photos.jsx`, `src/pages/PhotoUpload.jsx`.
+4. The signup trigger created the profile row and the 14-day trial, and stored no terms record. Email signup now also stores `terms_accepted_at` and `terms_version` when the signup metadata says the current version was accepted.
+   - Object: `public.handle_new_user()`.
+
+## Security audit items — new rules
+
+1. `public.users` has `terms_accepted_at` and `terms_version`. Clients cannot select, insert, or update those columns.
+2. Settings has a separate action, Sign out of all devices, which calls `supabase.auth.signOut({ scope: 'global' })`. The existing Log out action still calls `signOut()` with the default scope.
+3. CI runs the read-only RLS audit checks, the EXIF strip test, and the existing secret-free security scripts that were previously outside CI.
+4. Dependabot opens weekly update pull requests for npm and GitHub Actions.
+
+## Security audit items — NEEDS OWNER CONFIRMATION
+
+1. NEEDS OWNER CONFIRMATION: terms version is stored as `unversioned` because the Terms page still says Effective Date: [INSERT DATE].
+2. NEEDS OWNER CONFIRMATION: Google sign-in does not use the terms checkbox, so those new users are stored with null acceptance. 8 existing users were not marked accepted.
+3. NEEDS OWNER CONFIRMATION: a direct Auth signup that omits the metadata still creates an account, with null acceptance.
+4. NEEDS OWNER CONFIRMATION: Vercel preview URLs other than `https://minglemate-ax7f.vercel.app` are not on the CORS allow list.
+5. NEEDS OWNER CONFIRMATION: deletion of any unused function waits for approval of the exact list in `docs/security/UNUSED_FUNCTIONS.md`.
+6. NEEDS OWNER CONFIRMATION: production did not contain the PR #55 visibility functions on 2026-12-31, although that pull request is merged in git.
+
