@@ -96,10 +96,13 @@ export default function Chat() {
   // cleanup from async loadChat() is swallowed by React — channels would
   // leak on every conversation switch.
   const channelRef = useRef(null)
+  const chatSubscribedRef = useRef(false)
+  const chatReloadingRef = useRef(false)
 
   useEffect(() => {
     loadChat()
     return () => {
+      chatSubscribedRef.current = false
       if (channelRef.current) {
         supabase.removeChannel(channelRef.current)
         channelRef.current = null
@@ -248,15 +251,21 @@ export default function Chat() {
 
     // Realtime — only for incoming messages from match (not bot).
     // Stored in a ref; the effect above owns the cleanup.
+    if (channelRef.current) {
+      supabase.removeChannel(channelRef.current)
+      channelRef.current = null
+    }
     channelRef.current = supabase
       .channel(`chat-${session.user.id}-${matchId}`)
       .on('postgres_changes', {
         event: 'INSERT',
         schema: 'public',
-        table: 'messages'
+        table: 'messages',
+        filter: `recipient_id=eq.${session.user.id}`
       }, async (payload) => {
         if (
           payload.new.recipient_id === currentUserRef.current &&
+          payload.new.sender_id === matchId &&
           !payload.new.is_bot
         ) {
           setMessages(prev => {
@@ -266,7 +275,19 @@ export default function Chat() {
           })
         }
       })
-      .subscribe()
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          if (chatSubscribedRef.current && !chatReloadingRef.current) {
+            chatReloadingRef.current = true
+            loadChat().finally(() => { chatReloadingRef.current = false })
+          }
+          chatSubscribedRef.current = true
+          return
+        }
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          console.error('Chat channel', status)
+        }
+      })
   }
 
   async function sendBotQuestion(questionNumber, progress, userId, recipientId) {
