@@ -31,7 +31,7 @@
     "sql:wp2-production": "node scripts/gen-wp2-production-sql.mjs"
   },
   "dependencies": {
-    "@sentry/react": "^10.75.0",
+    "@sentry/react": "^11.29.0",
     "@supabase/supabase-js": "^2.100.0",
     "date-fns": "^4.1.0",
     "posthog-js": "^1.434.2",
