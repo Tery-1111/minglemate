@@ -6,6 +6,7 @@ import Turnstile from '../components/Turnstile';
 import PasswordField from '../components/PasswordField';
 import GoogleButton from '../components/GoogleButton';
 import { TERMS_VERSION } from '../lib/terms';
+import { passwordMeetsMinimum } from '../lib/password';
 
 export default function Signup() {
   const navigate = useNavigate();
@@ -30,6 +31,12 @@ export default function Signup() {
 
     setLoading(true);
     setError(null);
+
+    if (!passwordMeetsMinimum(password)) {
+      setError('Password must be at least 8 characters.');
+      setLoading(false);
+      return;
+    }
 
     try {
       // 1. Create the credentials account in auth.users

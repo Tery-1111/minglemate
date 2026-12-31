@@ -592,6 +592,11 @@ writeFileSync(
   read('supabase/functions/initiate-payment/stk.ts'),
   'utf8'
 )
+writeFileSync(
+  join(TMP, 'readBody.ts'),
+  read('supabase/functions/_shared/readBody.ts'),
+  'utf8'
+)
 
 /**
  * initiate-payment: the Deno serve() entrypoint becomes a captured handler,
@@ -602,7 +607,7 @@ export async function loadInitiatePayment({ db, env, userFromToken }) {
   if (!/^import \{ serve \} from 'https:\/\/deno\.land/m.test(src)) {
     throw new Error('initiate-payment entry point changed — update the harness')
   }
-  const body = stripRemoteImports(src)
+  const body = stripRemoteImports(src).replace("from '../_shared/readBody.ts'", "from './readBody.ts'")
   const file = join(TMP, 'initiate-payment.ts')
   writeFileSync(
     file,
@@ -630,7 +635,7 @@ export async function loadPaymentCallback({ db, env }) {
   if (!/from '\.\/ticket\.ts'/.test(src)) {
     throw new Error('payment-callback no longer imports ./ticket.ts — update the harness')
   }
-  const body = stripRemoteImports(src)
+  const body = stripRemoteImports(src).replace("from '../_shared/readBody.ts'", "from './readBody.ts'")
   const file = join(TMP, 'payment-callback.ts')
   writeFileSync(
     file,

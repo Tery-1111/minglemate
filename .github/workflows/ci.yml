@@ -172,3 +172,6 @@ jobs:
 
       - name: Partial audit control tests
         run: npm run test:audit-partial
+
+      - name: Password and body-limit tests
+        run: npm run test:password-body

@@ -1,6 +1,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { classifyStkResponse, describeOutcome, type StkResponse } from './stk.ts'
+import { readBodyText } from '../_shared/readBody.ts'
 
 // M7: restrict browser callers to our own origins. Server-to-server
 // (M-Pesa callback) is unaffected by CORS — it's not a browser.
@@ -95,7 +96,9 @@ serve(async (req) => {
 
     // --- INPUT: phone + purpose + optional recipient. Prices are
     //     server constants; recipient is looked up server-side. (C2)
-    const { phone: rawPhone, purpose: rawPurpose, recipientId: rawRecipient } = await req.json()
+    const rawBody = await readBodyText(req)
+    if (!rawBody.ok) return json(req, 413, { error: 'Request too large' })
+    const { phone: rawPhone, purpose: rawPurpose, recipientId: rawRecipient } = JSON.parse(rawBody.text)
     const purpose = String(rawPurpose || '')
     // Section 2 is free: refuse the purchase explicitly, with a message the
     // client can show. Old section2 intents are still settled by

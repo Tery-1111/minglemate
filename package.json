@@ -31,6 +31,7 @@
     "test:rls-audit": "node scripts/test-rls-audit-ci.mjs",
     "test:exif-strip": "node scripts/test-exif-strip.mjs",
     "test:security-audit-items": "node scripts/test-security-audit-items.mjs",
+    "test:password-body": "node scripts/test-password-and-body-limit.mjs",
     "sql:wp2-production": "node scripts/gen-wp2-production-sql.mjs"
   },
   "dependencies": {

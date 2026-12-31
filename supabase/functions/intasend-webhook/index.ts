@@ -5,6 +5,7 @@ import {
   decideUnlock,
   intasendApiBase,
 } from './verify.js'
+import { readBodyText } from '../_shared/readBody.ts'
 
 // IntaSend collection webhook. Production previously ran a deployed-only
 // function that trusted the caller and unlocked Section 2 from api_ref.
@@ -107,7 +108,10 @@ serve(async (req) => {
       return json(req, 500, { error: 'Webhook is not configured' })
     }
 
-    const body = await req.json().catch(() => null)
+    const rawBody = await readBodyText(req)
+    if (!rawBody.ok) return json(req, 413, { error: 'Request too large' })
+    let body = null
+    try { body = JSON.parse(rawBody.text) } catch { body = null }
     if (!body || typeof body !== 'object') {
       return json(req, 400, { error: 'Invalid payload' })
     }
