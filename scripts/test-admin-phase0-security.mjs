@@ -41,9 +41,10 @@ check('production SQL and migration both exist and share the same body statement
     sql.includes('revoke insert, update, delete, truncate on public.token_purchases'))
 check('production file is marked unapplied and carries a rollback block',
   /STATUS: NOT APPLIED/.test(sql) && /ROLLBACK/.test(sql))
-check('bot-only chat is not loosened',
-  !/is_bot = false/.test(sql.split('reports_insert_after_contact')[0]) &&
-    /Chat insert policy is intentionally unchanged/.test(sql))
+check('bot-only chat is enforced by trigger and insert policy',
+  /enforce_bot_only_messages/.test(sql) &&
+    /and is_bot = true/.test(sql) &&
+    /user-to-user free-text messages are not allowed/.test(sql))
 
 const adminJsx = readFileSync('src/pages/Admin.jsx', 'utf8')
 const chatJsx = readFileSync('src/pages/Chat.jsx', 'utf8')
@@ -55,6 +56,8 @@ check('succeeded payments use the success chip',
   /status === 'succeeded'/.test(adminJsx))
 check('Chat surfaces report errors',
   /Could not send the report/.test(chatJsx) && /if \(error\)/.test(chatJsx))
+check('Chat no longer contains a free-text send path',
+  !/is_bot:\s*false/.test(chatJsx) && !/handleSend/.test(chatJsx) && !/<textarea/.test(chatJsx))
 
 const webhook = readFileSync('supabase/functions/intasend-webhook/index.ts', 'utf8')
 check('webhook looks up IntaSend payment status',
@@ -295,6 +298,14 @@ await db.exec(`
   alter table public.user_photos enable row level security;
   alter table public.reports enable row level security;
   alter table public.users enable row level security;
+  alter table public.messages enable row level security;
+  grant select, insert on public.messages to authenticated;
+  create policy "messages_insert_own_sender" on public.messages for insert to authenticated
+    with check (
+      sender_id = auth.uid()
+      and is_bot = true
+      and public.users_are_paired(auth.uid(), recipient_id)
+    );
 
   create policy "Users can insert own token purchases" on public.token_purchases
     for insert to authenticated with check (auth.uid() = user_id);
@@ -444,6 +455,33 @@ await asUser(A, () => db.query(
 ))
 const reportCount = await db.query(`select count(*)::int as n from public.reports where reporter_id = $1`, [A])
 check('paired users can report under bot-only chat', reportCount.rows[0].n === 1)
+
+await expectFail('authenticated user cannot insert a non-bot free-text message', async () => {
+  await asUser(A, () => db.query(
+    `insert into public.messages (sender_id, recipient_id, is_bot)
+     values ($1, $2, false)`,
+    [A, B]
+  ))
+}, /free-text|row-level security|policy|insufficient/i)
+
+await expectFail('authenticated user cannot insert a message with is_bot omitted', async () => {
+  await asUser(A, () => db.query(
+    `insert into public.messages (sender_id, recipient_id)
+     values ($1, $2)`,
+    [A, B]
+  ))
+}, /free-text|row-level security|policy|insufficient/i)
+
+await asUser(A, () => db.query(
+  `insert into public.messages (sender_id, recipient_id, is_bot)
+   values ($1, $2, true)`,
+  [A, B]
+))
+const botInsert = await db.query(
+  `select count(*)::int as n from public.messages where sender_id = $1 and is_bot = true`,
+  [A]
+)
+check('authenticated paired user can still insert a bot/structured message', botInsert.rows[0].n === 1)
 
 await expectFail('unpaired users still cannot report without contact or Connect', async () => {
   await asUser(A, () => db.query(

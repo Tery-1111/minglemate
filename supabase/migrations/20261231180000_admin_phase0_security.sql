@@ -19,6 +19,8 @@
 -- create policy "Users can read all photos" on public.photos for select to authenticated using (true);
 -- drop policy if exists "user_photos_select_authorized" on public.user_photos;
 -- create policy "Authenticated users can view user grid photos" on public.user_photos for select to authenticated using (true);
+-- drop trigger if exists trg_enforce_bot_only_messages on public.messages;
+-- drop function if exists public.enforce_bot_only_messages();
 -- drop policy if exists "reports_insert_after_contact" on public.reports;
 -- create policy "reports_insert_after_contact" on public.reports for insert to authenticated
 -- with check (
@@ -290,7 +292,52 @@ $$;
 revoke all on function public.admin_reports_list(int, int) from public, anon;
 grant execute on function public.admin_reports_list(int, int) to authenticated, service_role;
 
--- Chat insert policy is intentionally unchanged: is_bot = true stays required.
+-- ------------------------------------------------------------
+-- 7b. Bot-only chat is enforced in the database, not only in RLS.
+--     Authenticated clients still hold INSERT on messages. The live
+--     policy already requires is_bot = true, but the column default is
+--     false and Chat.jsx still contained a free-text insert path.
+--     A trigger rejects every non-bot insert, including omitted is_bot.
+-- ------------------------------------------------------------
+create or replace function public.enforce_bot_only_messages()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if coalesce(new.is_bot, false) is not true then
+    raise exception 'user-to-user free-text messages are not allowed'
+      using errcode = 'insufficient_privilege';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_enforce_bot_only_messages on public.messages;
+create trigger trg_enforce_bot_only_messages
+  before insert or update
+  on public.messages
+  for each row execute function public.enforce_bot_only_messages();
+
+revoke all on function public.enforce_bot_only_messages() from public, anon, authenticated;
+
+drop policy if exists "messages_insert_own_sender" on public.messages;
+create policy "messages_insert_own_sender" on public.messages for insert to authenticated
+with check (
+  sender_id = auth.uid()
+  and is_bot = true
+  and public.users_are_paired(auth.uid(), recipient_id)
+  and not exists (select 1 from public.user_blocks ub
+                  where (ub.blocker_id = auth.uid() and ub.blocked_id = recipient_id)
+                     or (ub.blocker_id = recipient_id and ub.blocked_id = auth.uid()))
+  and not exists (select 1 from public.conversations c
+                  where ((c.user_a_id = auth.uid() and c.user_b_id = recipient_id)
+                      or (c.user_b_id = auth.uid() and c.user_a_id = recipient_id))
+                    and c.status in ('locked', 'unmatched'))
+);
+
+revoke insert, delete, truncate on public.messages from anon;
+alter table public.messages alter column is_bot set default false;
 
 -- ------------------------------------------------------------
 -- 8. Retire legacy admin functions that skip admin_users.
