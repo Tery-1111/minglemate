@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
 import { track } from '../lib/analytics';
@@ -14,6 +14,12 @@ export default function Signup() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [captchaToken, setCaptchaToken] = useState(null);
+  const captchaRef = useRef(null);
+
+  function resetCaptcha() {
+    setCaptchaToken(null);
+    captchaRef.current?.reset();
+  }
 
   const handleSignup = async (e) => {
     e.preventDefault();
@@ -75,6 +81,9 @@ export default function Signup() {
       track('signup_failed');
       setError("We couldn't create your account right now. Please try again.");
     } finally {
+      // Tokens are single-use. Reset after success, failure, and the
+      // already-registered path that returns early from the catch.
+      resetCaptcha();
       setLoading(false);
     }
   };
@@ -156,7 +165,7 @@ export default function Signup() {
 
           {/* Cloudflare Turnstile — token passed to signUp via
               options.captchaToken (Supabase CAPTCHA protection). */}
-          <Turnstile onToken={setCaptchaToken} />
+          <Turnstile ref={captchaRef} onToken={setCaptchaToken} />
         </form>
 
         <div style={styles.footer}>

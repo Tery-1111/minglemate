@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
 
 // Cloudflare Turnstile (CAPTCHA) — widget wrapper.
 //  • Site key is public: VITE_TURNSTILE_SITE_KEY. The secret key lives
@@ -11,8 +11,10 @@ import { useEffect, useRef } from 'react'
 //    (protection off = accepted; on = rejected until configured).
 //  • The script is injected once; multiple widgets attach to its load
 //    event and each renders into its own container.
+//  • reset() clears the spent token and asks Turnstile for a new one.
+//    Tokens are single-use.
 
-export default function Turnstile({ onToken }) {
+const Turnstile = forwardRef(function Turnstile({ onToken }, ref) {
   const siteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY
   const containerRef = useRef(null)
   const widgetIdRef = useRef(null)
@@ -22,6 +24,15 @@ export default function Turnstile({ onToken }) {
   useEffect(() => {
     onTokenRef.current = onToken
   }, [onToken])
+
+  useImperativeHandle(ref, () => ({
+    reset() {
+      onTokenRef.current?.(null)
+      if (widgetIdRef.current !== null && window.turnstile) {
+        try { window.turnstile.reset(widgetIdRef.current) } catch { /* widget already gone */ }
+      }
+    },
+  }))
 
   useEffect(() => {
     if (!siteKey) {
@@ -70,4 +81,6 @@ export default function Turnstile({ onToken }) {
   }, [siteKey])
 
   return <div ref={containerRef} className="turnstile-slot" aria-label="Spam protection check" />
-}
+})
+
+export default Turnstile

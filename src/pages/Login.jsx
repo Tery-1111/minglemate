@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { BrandLogo } from '../components/BrandLogo'
 import Turnstile from '../components/Turnstile'
+import { nextCaptchaToken } from '../lib/captcha'
 import PasswordField from '../components/PasswordField'
 import GoogleButton from '../components/GoogleButton'
 import './Login.css'
@@ -19,6 +20,19 @@ export default function Login() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [captchaToken, setCaptchaToken] = useState(null)
+  const captchaRef = useRef(null)
+  const captchaTokenRef = useRef(null)
+
+  function handleCaptcha(token) {
+    captchaTokenRef.current = token
+    setCaptchaToken(token)
+  }
+
+  function resetCaptcha() {
+    captchaTokenRef.current = null
+    setCaptchaToken(null)
+    captchaRef.current?.reset()
+  }
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -35,6 +49,8 @@ export default function Login() {
       // Turnstile token for the password grant (Supabase CAPTCHA).
       options: { captchaToken },
     })
+    // The token is single-use, whether the grant succeeded or failed.
+    resetCaptcha()
 
     if (authError) {
       // Correct password + unconfirmed email: Supabase refuses the grant
@@ -44,7 +60,15 @@ export default function Login() {
       // the code screen but flag it, so it shows its resend-error
       // message instead of implying a code is already on its way.
       if (authError.code === 'email_not_confirmed') {
-        const { error: resendError } = await supabase.auth.resend({ type: 'signup', email })
+        // signInWithPassword already spent the previous token. Wait for
+        // the reset widget only when a site key is configured.
+        const resendToken = await nextCaptchaToken(captchaTokenRef)
+        const { error: resendError } = await supabase.auth.resend({
+          type: 'signup',
+          email,
+          options: { captchaToken: resendToken },
+        })
+        resetCaptcha()
         setLoading(false)
         navigate('/verify-code', { state: { email, resendFailed: !!resendError }, replace: true })
         return
@@ -101,7 +125,7 @@ export default function Login() {
 
           {/* Cloudflare Turnstile — token passed to signInWithPassword via
               options.captchaToken (Supabase CAPTCHA protection). */}
-          <Turnstile onToken={setCaptchaToken} />
+          <Turnstile ref={captchaRef} onToken={handleCaptcha} />
         </form>
 
         {/* Google OAuth — same-window redirect; session is picked up by
