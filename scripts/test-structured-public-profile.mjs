@@ -48,7 +48,9 @@ await db.exec(`
   grant select on public.profiles_public to authenticated;
   grant select, insert on public.reports to authenticated;
   alter table public.users enable row level security;
-  create policy users_read on public.users for select to authenticated using (true);
+  create policy "Allow public read access for active profiles" on public.users
+    for select to public
+    using ((profile_status = 'active') or (auth.uid() = id));
   create policy users_update_own on public.users for update to authenticated using (auth.uid() = id) with check (auth.uid() = id);
   insert into auth.users values ('${A}', now()), ('${B}', now());
   insert into public.users (id, full_name, age, gender, bio, interests, residence_type, phone, whatsapp_number, profile_prompts)
@@ -71,6 +73,7 @@ check('existing bio is kept', kept.rows[0].bio === 'Private bio text')
 
 const cols = await db.query(`select column_name from information_schema.columns where table_name = 'profiles_public'`)
 check('profiles_public no longer exposes bio', !cols.rows.some(r => r.column_name === 'bio'))
+check('profiles_public keeps structured residence_type', cols.rows.some(r => r.column_name === 'residence_type'))
 
 async function asUser(id, fn) {
   await db.exec('set role authenticated')
@@ -87,6 +90,9 @@ check('another user cannot select bio', bioErr && /permission denied/i.test(bioE
 let promptErr = null
 try { await asUser(B, () => db.query(`select profile_prompts from public.users where id = $1`, [A])) } catch (e) { promptErr = e }
 check('another user cannot select profile_prompts', promptErr && /permission denied/i.test(promptErr.message), promptErr?.message)
+
+const visible = await asUser(B, () => db.query(`select full_name from public.users where id = $1`, [A]))
+check('another user can still read a non-private active profile column', visible.rows[0]?.full_name === 'Alice Njeri')
 
 let writeErr = null
 try { await asUser(A, () => db.query(`update public.users set bio = 'new public bio' where id = $1`, [A])) } catch (e) { writeErr = e }
