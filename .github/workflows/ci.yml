@@ -115,3 +115,6 @@ jobs:
 
       - name: Admin phase 0 security tests
         run: npm run test:admin-phase0
+
+      - name: Structured public profile tests
+        run: npm run test:structured-profile

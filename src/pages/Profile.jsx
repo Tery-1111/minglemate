@@ -5,7 +5,6 @@ import { signPhotoUrls } from '../lib/photoUrls'
 import { BrandLogo } from '../components/BrandLogo'
 import BottomNav from '../components/BottomNav'
 import {
-  BIO_MAX,
   MAX_PROMPTS,
   PROMPT_ANSWER_MAX,
   PROMPT_LIBRARY,
@@ -163,7 +162,6 @@ export default function Profile() {
 
     // Same limits the DB constraints enforce (bio 300, prompts <= 3)
     const check = validateProfileEdits({
-      bio: form.bio,
       prompts: promptDraft,
       looking_for: form.looking_for,
       interests: form.interests,
@@ -180,7 +178,6 @@ export default function Profile() {
     const { error: updateError } = await supabase
       .from('users')
       .update({
-        bio: check.value.bio,
         residence_type: form.residence_type,
         looking_for: check.value.looking_for,
         interests: check.value.interests,
@@ -296,19 +293,6 @@ export default function Profile() {
 
         {editing ? (
           <div className="profile-edit-form">
-            <label className="profile-field-label">About you</label>
-            <textarea
-              className="profile-bio-input"
-              value={form.bio}
-              onChange={e => setForm({ ...form, bio: e.target.value.slice(0, BIO_MAX) })}
-              rows={4}
-              maxLength={BIO_MAX}
-              placeholder="Write your bio..."
-            />
-            <p className={`bio-counter ${form.bio.length >= BIO_MAX ? 'at-limit' : ''}`}>
-              {form.bio.length} / {BIO_MAX}
-            </p>
-
             <label className="profile-field-label">Relationship intention</label>
             <select
               className="profile-select"
@@ -414,7 +398,7 @@ export default function Profile() {
           </div>
         ) : (
           <>
-            <p className="profile-bio">{user?.bio || 'No bio yet'}</p>
+            {user?.bio && <p className="profile-bio">Your previous bio is private: {user.bio}</p>}
             {user?.looking_for && (
               <p className="profile-residence">
                 💫 {LOOKING_FOR_OPTIONS.find(o => o.value === user.looking_for)?.label || user.looking_for}

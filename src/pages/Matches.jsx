@@ -83,7 +83,7 @@ export default function Matches() {
     async function hydrate(id) {
       const { data: u } = await supabase
         .from('profiles_public')
-        .select('id, full_name, age, bio, interests, gender')
+        .select('id, full_name, age, interests, gender')
         .eq('id', id)
         .single()
       if (!u) return null
