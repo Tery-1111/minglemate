@@ -297,7 +297,7 @@ These shipped with PR #55.
 
 ## Four security fixes — NEEDS OWNER CONFIRMATION
 
-1. NEEDS OWNER CONFIRMATION: 1 live user has a campus that does not match their email domain. Existing campus values were not changed.
+1. NEEDS OWNER CONFIRMATION: 1 live user has a campus that does not match their email domain. 2 live users have an empty campus even though their email domain matches a campus. Existing campus values were not changed, and empty campuses were not backfilled.
 2. NEEDS OWNER CONFIRMATION: notification texts, because the app has no current caller of `send-notification` and only some phrases already exist in product copy:
    - `force_connect`: heading `MingleMate`, body `Force Connect: someone connected with you.`
    - `weekly_match`: heading `MingleMate`, body `Your weekly matches are ready.`
