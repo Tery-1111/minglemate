@@ -440,7 +440,7 @@ create policy "user_photos_select_authorized" on public.user_photos
   using (
     public.can_view_user_photo(
       user_id::text,
-      case when coalesce(slot_key, '') ilike '%full%' then 'full_body' else 'facial' end
+      case when slot_key = 1 then 'facial' else 'full_body_owner_only' end
     )
   );
 

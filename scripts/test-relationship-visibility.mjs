@@ -61,7 +61,7 @@ await db.exec(`
     user_id uuid, photo_url text, photo_type text, display_order integer, hidden boolean default false
   );
   create table public.user_photos (
-    user_id uuid, slot_key text, photo_url text, hidden boolean default false
+    user_id uuid, slot_key integer, photo_url text, hidden boolean default false
   );
   create table public.matches (
     id uuid primary key default gen_random_uuid(), user_a_id uuid, user_b_id uuid,
