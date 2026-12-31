@@ -48,7 +48,33 @@ serve(async (req) => {
       })
     }
 
-    const { recipientIds, message, heading } = await req.json()
+    const { recipientIds, type } = await req.json()
+    // Caller-supplied title and body are ignored. Wording is fixed per type
+    // and listed for owner approval in the pull request.
+    const FIXED_NOTIFICATIONS: Record<string, { heading: string, body: string }> = {
+      force_connect: {
+        heading: 'MingleMate',
+        body: 'Force Connect: someone connected with you.',
+      },
+      weekly_match: {
+        heading: 'MingleMate',
+        body: 'Your weekly matches are ready.',
+      },
+      new_match: {
+        heading: 'New Match Alert',
+        body: 'You have a new match.',
+      },
+      message: {
+        heading: 'MingleMate',
+        body: 'You have a new message.',
+      },
+    }
+    const fixed = typeof type === 'string' ? FIXED_NOTIFICATIONS[type] : undefined
+    if (!fixed) {
+      return new Response(JSON.stringify({ error: 'Unknown notification type' }), {
+        headers: { ...corsFor(req), 'Content-Type': 'application/json' }, status: 400
+      })
+    }
 
     if (!Array.isArray(recipientIds) || recipientIds.length === 0) {
       return new Response(JSON.stringify({ error: 'No recipients provided' }), {
@@ -60,12 +86,6 @@ serve(async (req) => {
         headers: { ...corsFor(req), 'Content-Type': 'application/json' }, status: 400
       })
     }
-    if (typeof message !== 'string' || message.length > 500) {
-      return new Response(JSON.stringify({ error: 'Invalid message' }), {
-        headers: { ...corsFor(req), 'Content-Type': 'application/json' }, status: 400
-      })
-    }
-
     // Recipients must be people the caller is actually paired with.
     // Without this, any signed-in user could push to any ten accounts.
     const allowed: string[] = []
@@ -110,8 +130,8 @@ serve(async (req) => {
       body: JSON.stringify({
         app_id: Deno.env.get('ONESIGNAL_APP_ID'),
         include_player_ids: playerIds,
-        headings: { en: heading || 'MingleMate' },
-        contents: { en: message }
+        headings: { en: fixed.heading },
+        contents: { en: fixed.body }
       })
     })
 

@@ -147,7 +147,6 @@ export default function ProfileSetup({ mode = 'basics' }) {
         full_name: form.full_name.trim(),
         age: parseInt(form.age),
         gender: form.gender,
-        campus_id: campus.id,
         residence_type: form.residence_type,
         // section2_free_expires_at is deliberately NOT sent by the client:
         // the 14-day trial is granted server-side by handle_new_user() when
