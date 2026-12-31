@@ -70,6 +70,13 @@ export default function Admin() {
   // as every other admin query; no new admin logic).
   const [reports, setReports] = useState([])
   const [reportsLoading, setReportsLoading] = useState(false)
+  const [reportStatus, setReportStatus] = useState('open')
+  const [selectedReport, setSelectedReport] = useState(null)
+  const [reportNotes, setReportNotes] = useState('')
+  const [reportDecision, setReportDecision] = useState('')
+  const [sanctionReason, setSanctionReason] = useState('')
+  const [sanctionExpiry, setSanctionExpiry] = useState('')
+  const [timeline, setTimeline] = useState(null)
 
   // Verify admin role server-side on mount. No client password:
   // membership lives in admin_users and is checked by RPCs.
@@ -227,15 +234,62 @@ export default function Admin() {
     if (activeTab === 'reports') await loadReports()
   }
 
-  async function loadReports() {
+  async function loadReports(status = reportStatus) {
     setReportsLoading(true)
-    const { data, error: rpcError } = await supabase.rpc('admin_reports_list', {
-      p_limit: 100,
+    const { data, error: rpcError } = await supabase.rpc('admin_reports_queue', {
+      p_status: status,
+      p_limit: 25,
       p_offset: 0
     })
     if (rpcError) setError(rpcError.message || 'Could not load reports.')
-    setReports(data || [])
+    setReports(data?.reports || [])
     setReportsLoading(false)
+  }
+
+  async function updateReport(status) {
+    if (!selectedReport) return
+    const reason = reportDecision || reportNotes || 'moderation update'
+    const { error: rpcError } = await supabase.rpc('admin_report_update', {
+      p_report_id: selectedReport.id,
+      p_status: status,
+      p_assignee: null,
+      p_notes: reportNotes,
+      p_decision: reportDecision,
+      p_reason: reason
+    })
+    if (rpcError) setError(rpcError.message)
+    else {
+      await loadReports()
+      setSelectedReport(null)
+    }
+  }
+
+  async function sanctionUser(kind) {
+    if (!detailUserId) return
+    const { error: rpcError } = await supabase.rpc('admin_sanction_user', {
+      p_user_id: detailUserId,
+      p_kind: kind,
+      p_reason: sanctionReason,
+      p_expires_at: kind === 'restriction' ? sanctionExpiry : null
+    })
+    if (rpcError) setDetailErr(rpcError.message)
+    else await loadTimeline(detailUserId)
+  }
+
+  async function reactivateUser() {
+    if (!detailUserId) return
+    const { error: rpcError } = await supabase.rpc('admin_reactivate_user', {
+      p_user_id: detailUserId,
+      p_reason: sanctionReason
+    })
+    if (rpcError) setDetailErr(rpcError.message)
+    else await loadTimeline(detailUserId)
+  }
+
+  async function loadTimeline(userId) {
+    const { data, error: rpcError } = await supabase.rpc('admin_user_timeline', { p_user_id: userId })
+    if (rpcError) setDetailErr(rpcError.message)
+    else setTimeline(data)
   }
 
   async function loadUsers(f) {
@@ -285,6 +339,7 @@ export default function Admin() {
     setWantSensitive({ questionnaire: false, contacts: false })
     setDetailReason('')
     await fetchDetail(BASE_CATEGORIES, null, u.id)
+    await loadTimeline(u.id)
   }
 
   async function fetchDetail(categories, reason, userId = detailUserId) {
@@ -534,6 +589,8 @@ export default function Admin() {
               <option value="active">Active</option>
               <option value="paused">Paused</option>
               <option value="pending_deletion">Pending deletion</option>
+              <option value="suspended">Suspended</option>
+              <option value="restricted">Restricted</option>
             </select>
             <select
               className="admin-input"
@@ -656,6 +713,29 @@ export default function Admin() {
                       <p className="admin-dim">Phone: {detail.contacts.phone || '—'}</p>
                       <p className="admin-dim">WhatsApp: {detail.contacts.whatsapp_number || '—'}</p>
                       <p className="admin-dim">Social: {detail.contacts.social_handles || '—'}</p>
+                    </>
+                  )}
+
+                  {(adminRole === 'super_admin' || adminRole === 'moderator') && (
+                    <>
+                      <h3>Sanctions</h3>
+                      <input className="admin-input" placeholder="Reason (required)" value={sanctionReason} onChange={e => setSanctionReason(e.target.value)} />
+                      <input className="admin-input" type="datetime-local" value={sanctionExpiry} onChange={e => setSanctionExpiry(e.target.value)} />
+                      <button className="admin-btn" onClick={() => sanctionUser('warning')}>Warn</button>
+                      <button className="admin-btn" onClick={() => sanctionUser('restriction')}>Restrict</button>
+                      <button className="admin-btn" onClick={() => sanctionUser('suspension')}>Suspend</button>
+                      <button className="admin-btn" onClick={reactivateUser}>Reactivate</button>
+                    </>
+                  )}
+
+                  {timeline && (
+                    <>
+                      <h3>Activity timeline</h3>
+                      <p className="admin-dim">Reports against: {(timeline.reports_against || []).length}</p>
+                      <p className="admin-dim">Reports filed: {(timeline.reports_filed || []).length}</p>
+                      {(timeline.sanctions || []).map(s => (
+                        <p key={s.id} className="admin-dim">{s.kind} · {s.reason} · {s.created_at ? new Date(s.created_at).toLocaleString() : ''}</p>
+                      ))}
                     </>
                   )}
                 </>
@@ -799,23 +879,39 @@ export default function Admin() {
 
       {activeTab === 'reports' && (
         <div className="admin-section">
-          <h2>User Reports</h2>
+          <h2>Case queue</h2>
+          <select className="admin-input" value={reportStatus} onChange={async e => { setReportStatus(e.target.value); await loadReports(e.target.value) }}>
+            <option value="open">Open</option>
+            <option value="investigating">Investigating</option>
+            <option value="resolved">Resolved</option>
+            <option value="dismissed">Dismissed</option>
+            <option value="all">All</option>
+          </select>
           {reportsLoading && <p className="admin-loading">Loading reports…</p>}
           {!reportsLoading && reports.length === 0 && <p className="admin-empty">No reports filed</p>}
           {!reportsLoading && reports.map(r => (
             <div key={r.id} className="txn-card">
-              <p className="txn-id">Report · {new Date(r.created_at).toLocaleString()}</p>
+              <p className="txn-id">Report · {r.created_at ? new Date(r.created_at).toLocaleString() : '—'}</p>
               <p className="admin-dim">
                 {r.reporter_name || r.reporter_id} reported {r.reported_name || r.reported_id}
-                {r.reporter_status && (
-                  <span className={`admin-chip ${r.reporter_status === 'active' ? 'chip-ok' : 'chip-warn'}`} style={{ marginLeft: 8 }}>
-                    {r.reporter_status}
-                  </span>
-                )}
+                <span className="admin-chip chip-warn">{r.status || 'open'}</span>
               </p>
               <p className="admin-bio">{r.reason || '—'}</p>
+              {r.evidence && <p className="admin-dim">Evidence: {r.evidence}</p>}
+              <button className="admin-btn" onClick={() => { setSelectedReport(r); setReportNotes(r.notes || ''); setReportDecision(r.decision || '') }}>Investigate</button>
             </div>
           ))}
+          {selectedReport && (
+            <div className="campus-card admin-detail">
+              <h3>Investigation</h3>
+              <p className="admin-dim">{selectedReport.reporter_name} → {selectedReport.reported_name}</p>
+              <textarea className="admin-input" placeholder="Notes" value={reportNotes} onChange={e => setReportNotes(e.target.value)} />
+              <input className="admin-input" placeholder="Decision" value={reportDecision} onChange={e => setReportDecision(e.target.value)} />
+              <button className="admin-btn" onClick={() => updateReport('investigating')}>Mark investigating</button>
+              <button className="admin-btn" onClick={() => updateReport('resolved')}>Resolve</button>
+              <button className="admin-btn" onClick={() => updateReport('dismissed')}>Dismiss</button>
+            </div>
+          )}
         </div>
       )}
     </div>

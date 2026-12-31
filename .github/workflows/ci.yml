@@ -121,3 +121,6 @@ jobs:
 
       - name: Admin phase 1 RBAC tests
         run: npm run test:admin-phase1
+
+      - name: Admin phase 2 moderation tests
+        run: npm run test:admin-phase2
