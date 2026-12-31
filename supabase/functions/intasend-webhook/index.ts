@@ -24,15 +24,41 @@ import {
 // Deploy with JWT verification OFF: IntaSend does not send a Supabase JWT.
 //   supabase functions deploy intasend-webhook --no-verify-jwt
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+const ALLOWED_ORIGINS = [
+  'https://minglemate.vercel.app',
+  'https://minglemate-ax7f.vercel.app',
+  'http://localhost:5173',
+  'http://localhost:3000',
+]
+
+function corsFor(req: Request) {
+  const origin = req.headers.get('Origin') || ''
+  const headers: Record<string, string> = {
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    Vary: 'Origin',
+  }
+  // IntaSend sends no Origin. A browser Origin that is not allow-listed is rejected.
+  if (ALLOWED_ORIGINS.includes(origin)) {
+    headers['Access-Control-Allow-Origin'] = origin
+  }
+  return headers
 }
 
-function json(status: number, body: unknown) {
+function rejectUnknownOrigin(req: Request) {
+  const origin = req.headers.get('Origin')
+  if (origin && !ALLOWED_ORIGINS.includes(origin)) {
+    return new Response(JSON.stringify({ error: 'Origin not allowed' }), {
+      status: 403,
+      headers: { 'Content-Type': 'application/json', Vary: 'Origin' },
+    })
+  }
+  return null
+}
+
+function json(req: Request, status: number, body: unknown) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    headers: { ...corsFor(req), 'Content-Type': 'application/json' },
   })
 }
 
@@ -56,8 +82,10 @@ async function lookupInvoice(invoiceId: string) {
 }
 
 serve(async (req) => {
+  const rejected = rejectUnknownOrigin(req)
+  if (rejected) return rejected
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders })
+    return new Response('ok', { headers: corsFor(req) })
   }
 
   try {
@@ -66,31 +94,31 @@ serve(async (req) => {
     // The old sandbox STK initiation path trusted body.userId/amount and had
     // no caller check. Current payments go through initiate-payment.
     if (url.pathname.endsWith('/request-stk')) {
-      return json(410, { error: 'This initiation path is retired. Use initiate-payment.' })
+      return json(req, 410, { error: 'This initiation path is retired. Use initiate-payment.' })
     }
 
     if (req.method !== 'POST') {
-      return json(405, { error: 'Method not allowed' })
+      return json(req, 405, { error: 'Method not allowed' })
     }
 
     const expectedChallenge = Deno.env.get('INTASEND_WEBHOOK_CHALLENGE') || ''
     const expectedAmount = Deno.env.get('INTASEND_SECTION2_AMOUNT') || ''
     if (!expectedChallenge || !Deno.env.get('INTASEND_SECRET_KEY') || !expectedAmount) {
-      return json(500, { error: 'Webhook is not configured' })
+      return json(req, 500, { error: 'Webhook is not configured' })
     }
 
     const body = await req.json().catch(() => null)
     if (!body || typeof body !== 'object') {
-      return json(400, { error: 'Invalid payload' })
+      return json(req, 400, { error: 'Invalid payload' })
     }
 
     if (!challengeAccepted(body.challenge, expectedChallenge)) {
-      return json(401, { error: 'Unauthorized' })
+      return json(req, 401, { error: 'Unauthorized' })
     }
 
     const invoiceId = String(body.invoice_id || '')
     if (!invoiceId) {
-      return json(400, { error: 'invoice_id required' })
+      return json(req, 400, { error: 'invoice_id required' })
     }
 
     const supabase = createClient(
@@ -112,13 +140,13 @@ serve(async (req) => {
     })
 
     if (decision.action === 'already_processed') {
-      return json(200, { status: 'already_processed' })
+      return json(req, 200, { status: 'already_processed' })
     }
     if (decision.action === 'ignore') {
-      return json(200, { status: 'ignored', reason: decision.reason })
+      return json(req, 200, { status: 'ignored', reason: decision.reason })
     }
     if (decision.action !== 'unlock') {
-      return json(400, { error: decision.reason || 'rejected' })
+      return json(req, 400, { error: decision.reason || 'rejected' })
     }
 
     const { data: userRow, error: userReadError } = await supabase
@@ -128,7 +156,7 @@ serve(async (req) => {
       .maybeSingle()
     if (userReadError) throw userReadError
     if (!userRow) {
-      return json(400, { error: 'unknown_user' })
+      return json(req, 400, { error: 'unknown_user' })
     }
 
     if (!userRow.section2_unlocked) {
@@ -149,9 +177,9 @@ serve(async (req) => {
       })
     if (eventError) throw eventError
 
-    return json(200, { status: 'processed' })
+    return json(req, 200, { status: 'processed' })
   } catch (error) {
     console.error('intasend-webhook failed', error)
-    return json(500, { error: 'Webhook processing failed' })
+    return json(req, 500, { error: 'Webhook processing failed' })
   }
 })

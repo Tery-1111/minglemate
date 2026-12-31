@@ -97,12 +97,28 @@ const ALLOWED_ORIGINS = [
 
 function corsFor(req: Request) {
   const origin = req.headers.get('Origin') || ''
-  return {
-    'Access-Control-Allow-Origin': ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
+  const headers: Record<string, string> = {
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     Vary: 'Origin'
   }
+  // Unknown or missing Origin gets no ACAO. There is no fallback origin.
+  // The weekly cron calls this function with no Origin and is unaffected.
+  if (ALLOWED_ORIGINS.includes(origin)) {
+    headers['Access-Control-Allow-Origin'] = origin
+  }
+  return headers
+}
+
+function rejectUnknownOrigin(req: Request) {
+  const origin = req.headers.get('Origin')
+  if (origin && !ALLOWED_ORIGINS.includes(origin)) {
+    return new Response(JSON.stringify({ error: 'Origin not allowed' }), {
+      status: 403,
+      headers: { 'Content-Type': 'application/json', Vary: 'Origin' }
+    })
+  }
+  return null
 }
 
 function json(req: Request, body: unknown, status = 200) {
@@ -113,6 +129,8 @@ function json(req: Request, body: unknown, status = 200) {
 }
 
 serve(async (req) => {
+  const rejected = rejectUnknownOrigin(req)
+  if (rejected) return rejected
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsFor(req) })
   }
@@ -160,9 +178,9 @@ serve(async (req) => {
     .rpc('begin_match_generation', { p_week_id: weekId })
 
   if (generationError || generation === null || generation === undefined) {
+    console.error('generation begin failed', { error: generationError?.message ?? 'no generation returned' })
     return json(req, {
-      error: 'generation_begin_failed',
-      detail: generationError?.message ?? 'no generation returned'
+      error: 'generation_begin_failed'
     }, 500)
   }
 
@@ -180,7 +198,8 @@ serve(async (req) => {
     .eq('profile_status', 'active')
 
   if (usersError) {
-    return json(req, { error: usersError.message }, 400)
+    console.error('eligible user query failed', { error: usersError.message })
+    return json(req, { error: 'Something went wrong. Please try again.' }, 400)
   }
 
   const users = []
@@ -212,7 +231,8 @@ serve(async (req) => {
     .in('user_id', userIds)
 
   if (responsesError) {
-    return json(req, { error: responsesError.message }, 400)
+    console.error('response query failed', { error: responsesError.message })
+    return json(req, { error: 'Something went wrong. Please try again.' }, 400)
   }
 
   // `responses_array` is a nullable text[] written by the client, so a row can be
@@ -255,7 +275,8 @@ serve(async (req) => {
     .from('user_blocks')
     .select('blocker_id, blocked_id')
   if (blocksError) {
-    return json(req, { error: 'restriction_query_failed', detail: blocksError.message }, 500)
+    console.error('block query failed', { error: blocksError.message })
+    return json(req, { error: 'restriction_query_failed' }, 500)
   }
   const blockedPairs = new Set<string>()
   for (const b of blockRows || []) {
@@ -327,7 +348,8 @@ serve(async (req) => {
   if (lastWeekError) {
     // Same reasoning as the block list: an unreadable history must not be read
     // as "nobody matched last week", or we would silently serve repeats.
-    return json(req, { error: 'repeat_query_failed', detail: lastWeekError.message }, 500)
+    console.error('match history query failed', { error: lastWeekError.message })
+    return json(req, { error: 'repeat_query_failed' }, 500)
   }
 
   // Repeat pairs are stored in the canonical, direction-free `a|b` form so a
@@ -348,7 +370,7 @@ serve(async (req) => {
   } catch (err) {
     const code = (err as { code?: string }).code ?? 'allocation_failed'
     console.error('allocation failed', { error: (err as Error).message, code })
-    return json(req, { error: code, detail: (err as Error).message }, 500)
+    return json(req, { error: code }, 500)
   }
 
   const deliveredAt = releaseTimestamp()
@@ -456,9 +478,9 @@ serve(async (req) => {
     }
 
     if (historyError) {
+      console.error('publish failed', { code, message, fenced })
       return json(req, {
         error: fenced ?? 'publish_failed',
-        detail: message,
         generation
       }, fenced ? 409 : 500)
     }

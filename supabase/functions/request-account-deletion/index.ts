@@ -39,12 +39,27 @@ const ALLOWED_ORIGINS = [
 
 function corsFor(req: Request) {
   const origin = req.headers.get('Origin') || ''
-  return {
-    'Access-Control-Allow-Origin': ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
+  const headers: Record<string, string> = {
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     Vary: 'Origin',
   }
+  // Unknown or missing Origin gets no ACAO. There is no fallback origin.
+  if (ALLOWED_ORIGINS.includes(origin)) {
+    headers['Access-Control-Allow-Origin'] = origin
+  }
+  return headers
+}
+
+function rejectUnknownOrigin(req: Request) {
+  const origin = req.headers.get('Origin')
+  if (origin && !ALLOWED_ORIGINS.includes(origin)) {
+    return new Response(JSON.stringify({ error: 'Origin not allowed' }), {
+      status: 403,
+      headers: { 'Content-Type': 'application/json', Vary: 'Origin' },
+    })
+  }
+  return null
 }
 
 function json(req: Request, body: unknown, status: number): Response {
@@ -77,6 +92,8 @@ function userClient(token: string) {
 }
 
 async function handle(req: Request): Promise<Response> {
+  const rejected = rejectUnknownOrigin(req)
+  if (rejected) return rejected
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsFor(req) })
   if (req.method !== 'POST') return json(req, { error: 'method not allowed' }, 405)
 

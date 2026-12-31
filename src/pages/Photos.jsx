@@ -135,7 +135,8 @@ export default function Photos() {
     } catch (err) {
       // FAILED: the old photo stays exactly where it was; the tile
       // itself reports the failure.
-      setError(err.message || 'Upload failed. Please try a different image.');
+      console.error('Photo upload failed', err);
+      setError('Upload failed. Please try a different image.');
       setSlotStates(prev => ({ ...prev, [slot.type]: 'failed' }));
     } finally {
       setUploadingSlot(null);

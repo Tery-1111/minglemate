@@ -5,6 +5,7 @@ import { track } from '../lib/analytics';
 import Turnstile from '../components/Turnstile';
 import PasswordField from '../components/PasswordField';
 import GoogleButton from '../components/GoogleButton';
+import { TERMS_VERSION } from '../lib/terms';
 
 export default function Signup() {
   const navigate = useNavigate();
@@ -31,7 +32,12 @@ export default function Signup() {
       const { error: authError } = await supabase.auth.signUp({
         email,
         password,
-        options: { captchaToken },
+        options: {
+          captchaToken,
+          // The checkbox is required by the form. The signup trigger copies
+          // these two fields onto public.users. Google sign-in does not send them.
+          data: { terms_accepted: true, terms_version: TERMS_VERSION },
+        },
       });
 
       if (authError) throw authError;

@@ -1,0 +1,86 @@
+// CI-runnable RLS audit. Reuses supabase/sql/audit_rls.sql as a read-only
+// checklist and applies the existing RLS closure migration in PGlite.
+//
+//   node scripts/test-rls-audit-ci.mjs
+//
+// scripts/verify-rls-closure.mjs still needs a local Supabase stack and is
+// not run here. This script checks the same four tables' closure rules
+// without hosted credentials.
+
+import { readFileSync } from 'node:fs'
+import { PGlite } from '@electric-sql/pglite'
+
+const audit = readFileSync('supabase/sql/audit_rls.sql', 'utf8')
+const closure = readFileSync('supabase/migrations/20261015120000_rls_closure_precondition_tables.sql', 'utf8')
+const ci = readFileSync('.github/workflows/ci.yml', 'utf8')
+
+let passed = 0
+let failed = 0
+function check(name, ok, detail = '') {
+  if (ok) { passed += 1; console.log(`PASS  ${name}`) }
+  else { failed += 1; console.log(`FAIL  ${name}${detail ? `\n      ${detail}` : ''}`) }
+}
+
+const auditCode = audit.replace(/--[^\n]*/g, '')
+check('audit_rls.sql is read-only', !/\b(insert|update|delete|drop|alter|truncate|grant|revoke)\b/i.test(auditCode))
+check('CI runs the RLS audit script', /test:rls-audit/.test(ci))
+check('CI runs relationship visibility tests', /test:relationship-visibility/.test(ci))
+check('CI runs admin phase 0 security tests', /test:admin-phase0/.test(ci))
+check('CI runs users update hardening tests', /test:users-update/.test(ci))
+
+const db = new PGlite()
+await db.exec(`
+  create role anon;
+  create role authenticated;
+  create schema auth;
+  create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+  create table public.photos (id uuid primary key, user_id uuid, photo_url text);
+  create table public.notifications (id uuid primary key, user_id uuid);
+  create table public.token_purchases (id uuid primary key, user_id uuid);
+  create table public.campuses (id uuid primary key, name text);
+  create policy "System can insert notifications" on public.notifications for insert with check (true);
+  alter table public.notifications disable row level security;
+`)
+
+try {
+  await db.exec(closure)
+  check('RLS closure migration applies', true)
+} catch (error) {
+  check('RLS closure migration applies', false, error.message)
+}
+
+const rls = await db.query(`
+  select tablename, rowsecurity
+  from pg_tables
+  where schemaname = 'public'
+    and tablename in ('photos', 'notifications', 'token_purchases', 'campuses')
+  order by tablename
+`)
+check('audit query: the four precondition tables have RLS enabled',
+  rls.rows.length === 4 && rls.rows.every((row) => row.rowsecurity === true),
+  JSON.stringify(rls.rows))
+
+const policies = await db.query(`
+  select tablename, policyname
+  from pg_policies
+  where schemaname = 'public'
+    and tablename in ('photos', 'notifications', 'token_purchases', 'campuses')
+  order by tablename, policyname
+`)
+const names = policies.rows.map((row) => `${row.tablename}:${row.policyname}`)
+check('photos keep authenticated read and owner writes',
+  names.includes('photos:photos_select_authenticated')
+  && names.includes('photos:photos_insert_own')
+  && names.includes('photos:photos_update_own')
+  && names.includes('photos:photos_delete_own'))
+check('notifications are readable only by the owner policy',
+  names.includes('notifications:notifications_select_own')
+  && !names.includes('notifications:System can insert notifications'))
+check('token_purchases have no client policy',
+  !policies.rows.some((row) => row.tablename === 'token_purchases'))
+check('campuses are readable by authenticated users',
+  names.includes('campuses:campuses_select_authenticated'))
+
+await db.close()
+console.log(`\n${passed} passed, ${failed} failed`)
+if (failed) process.exit(1)

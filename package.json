@@ -25,6 +25,9 @@
     "test:admin-phase5": "node scripts/test-admin-phase5-content.mjs",
     "test:relationship-visibility": "node scripts/test-relationship-visibility.mjs",
     "test:security-fixes": "node scripts/test-security-h1-h2-m4-h7.mjs",
+    "test:rls-audit": "node scripts/test-rls-audit-ci.mjs",
+    "test:exif-strip": "node scripts/test-exif-strip.mjs",
+    "test:security-audit-items": "node scripts/test-security-audit-items.mjs",
     "sql:wp2-production": "node scripts/gen-wp2-production-sql.mjs"
   },
   "dependencies": {

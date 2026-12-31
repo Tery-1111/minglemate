@@ -282,6 +282,19 @@ export default function Settings() {
         >
           <span>{signingOut ? 'Signing out…' : 'Log out'}</span>
         </button>
+        <button
+          className="settings-row settings-row-logout"
+          onClick={async () => {
+            if (signingOut) return
+            setSigningOut(true)
+            await supabase.auth.signOut({ scope: 'global' })
+            navigate('/')
+          }}
+          disabled={signingOut}
+          aria-busy={signingOut}
+        >
+          <span>{signingOut ? 'Signing out…' : 'Sign out of all devices'}</span>
+        </button>
 
         <button
           className="settings-delete-btn"

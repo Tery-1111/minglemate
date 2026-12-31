@@ -11,11 +11,26 @@ const ALLOWED_ORIGINS = [
 
 function corsFor(req: Request) {
   const origin = req.headers.get('Origin') || ''
-  return {
-    'Access-Control-Allow-Origin': ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
+  const headers: Record<string, string> = {
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
     Vary: 'Origin'
   }
+  // Unknown or missing Origin gets no ACAO. There is no fallback origin.
+  if (ALLOWED_ORIGINS.includes(origin)) {
+    headers['Access-Control-Allow-Origin'] = origin
+  }
+  return headers
+}
+
+function rejectUnknownOrigin(req: Request) {
+  const origin = req.headers.get('Origin')
+  if (origin && !ALLOWED_ORIGINS.includes(origin)) {
+    return new Response(JSON.stringify({ error: 'Origin not allowed' }), {
+      status: 403,
+      headers: { 'Content-Type': 'application/json', Vary: 'Origin' }
+    })
+  }
+  return null
 }
 
 // H2 fix: callers must be authenticated, and recipients are
@@ -24,6 +39,8 @@ function corsFor(req: Request) {
 // before the column lockdown) or arbitrary target devices.
 
 serve(async (req) => {
+  const rejected = rejectUnknownOrigin(req)
+  if (rejected) return rejected
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsFor(req) })
   }
@@ -142,7 +159,8 @@ serve(async (req) => {
     })
 
   } catch (error) {
-    return new Response(JSON.stringify({ error: error.message }), {
+    console.error('send-notification failed', error)
+    return new Response(JSON.stringify({ error: 'Something went wrong. Please try again.' }), {
       headers: { ...corsFor(req), 'Content-Type': 'application/json' },
       status: 500
     })
