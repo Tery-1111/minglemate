@@ -5,6 +5,7 @@ import { BrandLogo } from '../components/BrandLogo';
 import { section1Questions as CAMPUS_QUESTIONS } from '../data/section1Questions';
 import { normalizeStoredAnswers } from '../lib/section1';
 import { classifyFailure } from '../lib/retrieval';
+import { loadQuestionnaire } from '../lib/questionnaire';
 
 export default function Section1() {
   const navigate = useNavigate();
@@ -35,6 +36,7 @@ export default function Section1() {
   // edits an existing full answer set; saving one changed answer must not
   // drop the profile out of the matching pool until it reaches the end again.
   const [wasComplete, setWasComplete] = useState(false);
+  const [questionBank, setQuestionBank] = useState(CAMPUS_QUESTIONS);
 
   useEffect(() => {
     async function restoreSurveyProgress() {
@@ -118,6 +120,9 @@ export default function Section1() {
           return;
         }
 
+        const loadedQuestions = await loadQuestionnaire('section1');
+        if (!isCurrent()) return;
+        setQuestionBank(loadedQuestions);
         setAnswers(normalizeStoredAnswers(responseRow?.responses_array, CAMPUS_QUESTIONS));
 
         // Resume at the saved pointer, clamped to a real question so a legacy
@@ -161,7 +166,7 @@ export default function Section1() {
     // awaited; on failure we keep the user's answer on screen (never
     // silently revert) and surface a retryable error.
     const updatedAnswers = [...answers];
-    updatedAnswers[current] = CAMPUS_QUESTIONS[current].options[optionIndex];
+    updatedAnswers[current] = questionBank[current].options[optionIndex];
     setAnswers(updatedAnswers);
 
     const nextStepIndex = current + 1;
@@ -238,7 +243,7 @@ export default function Section1() {
     );
   }
 
-  const currentQuestion = CAMPUS_QUESTIONS[current];
+  const currentQuestion = questionBank[current];
 
   return (
     <div style={styles.container}>

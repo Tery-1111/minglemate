@@ -52,6 +52,12 @@ export default function Admin() {
   const [entitlementUser, setEntitlementUser] = useState('')
   const [entitlement, setEntitlement] = useState(null)
   const [reconcileReason, setReconcileReason] = useState('')
+  const [maintenanceDraft, setMaintenanceDraft] = useState('')
+  const [announcementKey, setAnnouncementKey] = useState('welcome_week')
+  const [featureFlags, setFeatureFlags] = useState({})
+  const [platformSettings, setPlatformSettings] = useState([])
+  const [questionRows, setQuestionRows] = useState([])
+  const [hideReason, setHideReason] = useState('')
   const [auditLog, setAuditLog] = useState({ total: 0, rows: [], denied: [] })
   const [roles, setRoles] = useState([])
   const [roleForm, setRoleForm] = useState({ userId: '', role: 'support', reason: '' })
@@ -224,6 +230,46 @@ export default function Admin() {
       setReconcileReason('')
       await loadPayments()
     }
+  }
+
+  async function loadSettings() {
+    const questions = await supabase.rpc('admin_questionnaire_list', { p_section: 'section1' })
+    if (!questions.error) setQuestionRows(questions.data || [])
+    const flags = await supabase.rpc('public_feature_flags')
+    if (!flags.error) setFeatureFlags(flags.data || {})
+    const settings = await supabase.rpc('admin_platform_settings')
+    if (!settings.error) setPlatformSettings(settings.data || [])
+  }
+
+  async function saveMaintenance() {
+    const { error: rpcError } = await supabase.rpc('admin_set_maintenance_message', { p_message: maintenanceDraft })
+    if (rpcError) setError(rpcError.message)
+  }
+
+  async function saveAnnouncement(active) {
+    const { error: rpcError } = await supabase.rpc('admin_set_announcement', {
+      p_template_key: announcementKey,
+      p_active: active
+    })
+    if (rpcError) setError(rpcError.message)
+  }
+
+  async function toggleFlag(key) {
+    const { error: rpcError } = await supabase.rpc('admin_set_feature_flag', {
+      p_key: key,
+      p_enabled: !featureFlags[key],
+      p_reason: 'admin toggle'
+    })
+    if (rpcError) setError(rpcError.message)
+    else loadSettings()
+  }
+
+  async function hideReportedContent() {
+    const { error: rpcError } = await supabase.rpc('admin_hide_reported_content', {
+      p_user_id: selectedReport.reported_id,
+      p_reason: hideReason
+    })
+    if (rpcError) setError(rpcError.message)
   }
 
   async function loadAudit() {
@@ -543,6 +589,9 @@ export default function Admin() {
         )}
         {adminRole === 'super_admin' && (
           <button className={`admin-tab ${activeTab === 'roles' ? 'active' : ''}`} onClick={async () => { setActiveTab('roles'); await loadRoles() }}>Roles</button>
+        )}
+        {adminRole === 'super_admin' && (
+          <button className={`admin-tab ${activeTab === 'settings' ? 'active' : ''}`} onClick={async () => { setActiveTab('settings'); await loadSettings() }}>Settings</button>
         )}
       </div>
 
@@ -1000,6 +1049,39 @@ export default function Admin() {
         </div>
       )}
 
+      {activeTab === 'settings' && adminRole === 'super_admin' && (
+        <div className="admin-section">
+          <h2>Settings</h2>
+          <h3>Maintenance message</h3>
+          <input className="admin-input" maxLength={280} placeholder="Up to 280 characters" value={maintenanceDraft} onChange={e => setMaintenanceDraft(e.target.value.slice(0, 280))} />
+          <button className="admin-btn" onClick={saveMaintenance}>Save maintenance message</button>
+          <h3>Announcement</h3>
+          <select className="admin-input" value={announcementKey} onChange={e => setAnnouncementKey(e.target.value)}>
+            <option value="welcome_week">Welcome week</option>
+            <option value="matching_open">Matching open</option>
+            <option value="safety_reminder">Safety reminder</option>
+            <option value="campus_event">Campus event</option>
+          </select>
+          <button className="admin-btn" onClick={() => saveAnnouncement(true)}>Show announcement</button>
+          <button className="admin-btn" onClick={() => saveAnnouncement(false)}>Hide announcement</button>
+          <h3>Feature flags</h3>
+          {Object.keys(featureFlags).map(key => (
+            <p key={key} className="admin-dim">
+              {key}: {String(featureFlags[key])}
+              <button className="admin-btn" onClick={() => toggleFlag(key)}>Toggle</button>
+            </p>
+          ))}
+          <h3>Platform settings</h3>
+          {platformSettings.map(row => (
+            <p key={row.key} className="admin-dim">{row.key} ({row.value_type}): {row.value_text}</p>
+          ))}
+          <h3>Published Section 1 questions ({questionRows.length})</h3>
+          {questionRows.slice(0, 5).map(row => (
+            <p key={row.question_number} className="admin-dim">Q{row.question_number}: {row.question_text}</p>
+          ))}
+        </div>
+      )}
+
       {activeTab === 'reports' && (
         <div className="admin-section">
           <h2>Case queue</h2>
@@ -1033,6 +1115,8 @@ export default function Admin() {
               <button className="admin-btn" onClick={() => updateReport('investigating')}>Mark investigating</button>
               <button className="admin-btn" onClick={() => updateReport('resolved')}>Resolve</button>
               <button className="admin-btn" onClick={() => updateReport('dismissed')}>Dismiss</button>
+              <input className="admin-input" placeholder="Hide reason" value={hideReason} onChange={e => setHideReason(e.target.value)} />
+              <button className="admin-btn" onClick={hideReportedContent}>Hide reported photos</button>
             </div>
           )}
         </div>
