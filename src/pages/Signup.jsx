@@ -1,7 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
-import { track } from '../lib/analytics';
 import Turnstile from '../components/Turnstile';
 import PasswordField from '../components/PasswordField';
 import GoogleButton from '../components/GoogleButton';
@@ -27,7 +26,7 @@ export default function Signup() {
     if (loading) return;
 
     // Analytics: the person pressed Sign Up (no email or password is sent).
-    track('signup_started');
+    import('../lib/analytics').then(({ initAnalytics, track }) => { initAnalytics(); track('signup_started'); });
 
     setLoading(true);
     setError(null);
@@ -71,7 +70,7 @@ export default function Signup() {
       // the same shape (a user with an empty identities array), so both
       // cases take this exact same path — the response never reveals
       // whether an email exists.
-      track('signup_code_sent');
+      import('../lib/analytics').then(({ initAnalytics, track }) => { initAnalytics(); track('signup_code_sent'); });
       navigate('/verify-code', { state: { email } });
     } catch (err) {
       // Newer GoTrue versions reject an already-registered address with a
@@ -85,7 +84,7 @@ export default function Signup() {
       }
 
       // Analytics: signup failed (no error text is sent, it could hold personal data).
-      track('signup_failed');
+      import('../lib/analytics').then(({ initAnalytics, track }) => { initAnalytics(); track('signup_failed'); });
       setError("We couldn't create your account right now. Please try again.");
     } finally {
       // Tokens are single-use. Reset after success, failure, and the

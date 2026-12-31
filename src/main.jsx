@@ -1,13 +1,8 @@
-import { StrictMode } from 'react'
+import { StrictMode, Component } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles/tokens.css'
 import App from './App.jsx'
-import { initSentry, Sentry } from './lib/sentry'
-import { initAnalytics } from './lib/analytics'
 
-// Start error tracking and analytics before anything else runs.
-initSentry()
-initAnalytics()
 // Shown instead of a blank white screen if the app crashes.
 export function CrashScreen() {
   return (
@@ -32,10 +27,42 @@ export function CrashScreen() {
   )
 }
 
+class CrashBoundary extends Component {
+  constructor(props) {
+    super(props)
+    this.state = { failed: false }
+  }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  render() {
+    return this.state.failed ? <CrashScreen /> : this.props.children
+  }
+}
+
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <Sentry.ErrorBoundary fallback={<CrashScreen />}>
+    <CrashBoundary>
       <App />
-    </Sentry.ErrorBoundary>
+    </CrashBoundary>
   </StrictMode>,
 )
+
+function startMonitoring() {
+  import('./lib/sentry').then(({ initSentry }) => initSentry())
+  import('./lib/analytics').then(({ initAnalytics }) => initAnalytics())
+}
+
+function scheduleMonitoring() {
+  if ('requestIdleCallback' in window) {
+    window.requestIdleCallback(startMonitoring)
+  } else {
+    window.setTimeout(startMonitoring, 1)
+  }
+}
+
+if (document.readyState === 'complete') {
+  scheduleMonitoring()
+} else {
+  window.addEventListener('load', scheduleMonitoring, { once: true })
+}
