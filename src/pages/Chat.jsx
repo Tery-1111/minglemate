@@ -3,8 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import './Chat.css'
 
-// Typed chat is disabled by product decision. Guided bot questions only.
-const TYPED_CHAT_ENABLED = false
+// Owner rule: no raw/free-text messaging between users. Guided bot questions only.
 
 const section2Questions = [
   "If we were matched by the algorithm, what would you hope to learn about me before meeting in person?",
@@ -72,16 +71,13 @@ export default function Chat() {
   const navigate = useNavigate()
   const { matchId } = useParams()
   const [messages, setMessages] = useState([])
-  const [newMessage, setNewMessage] = useState('')
   const [loading, setLoading] = useState(true)
-  const [sending, setSending] = useState(false)
   const [currentUser, setCurrentUser] = useState(null)
   const [currentUserData, setCurrentUserData] = useState(null)
   const [matchUser, setMatchUser] = useState(null)
   const [unmatched, setUnmatched] = useState(false)
   const [unlockInfo, setUnlockInfo] = useState(null)
   const [meetupConfirmed, setMeetupConfirmed] = useState(false)
-  const [sendError, setSendError] = useState('')
   const [s2Progress, setS2Progress] = useState(null)
   const [contactsRevealed, setContactsRevealed] = useState(false)
   const [matchContact, setMatchContact] = useState(null)
@@ -348,7 +344,11 @@ export default function Chat() {
     const { error } = await supabase
       .from('reports')
       .insert({ reporter_id: currentUser, reported_id: matchId, reason })
-    if (!error) alert('Report sent. Thank you.')
+    if (error) {
+      alert(error.message || 'Could not send the report. Please try again.')
+      return
+    }
+    alert('Report sent. Thank you.')
   }
 
   // Unmatch: pre-connect only (RPC enforces; raises after Connect).
@@ -363,95 +363,6 @@ export default function Chat() {
     }
   }
 
-  async function handleSend() {
-    if (!newMessage.trim() || sending) return
-    setSending(true)
-
-    const weekId = getWeekId()
-    const text = newMessage.trim()
-    const hasContact = containsContact(text)
-
-    // OPTIMISTIC SEND (safe for messages): render the bubble instantly
-    // as `pending`, reconcile with the insert. On failure the bubble
-    // flips to `failed` with a Retry action — never silently dropped,
-    // never shown as delivered.
-    const clientId = `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-    const optimistic = {
-      id: clientId,
-      sender_id: currentUser,
-      recipient_id: matchId,
-      content: text,
-      sent_at: new Date().toISOString(),
-      is_bot: false,
-      _pending: true,
-    }
-    setMessages(prev => [...prev, optimistic])
-    setNewMessage('')
-    setSendError('')
-
-    const { data, error: sendError } = await supabase
-      .from('messages')
-      .insert({
-        sender_id: currentUser,
-        recipient_id: matchId,
-        content: text,
-        match_week_id: weekId,
-        has_contact_info: hasContact,
-        is_bot: false
-      })
-      .select()
-      .single()
-
-    // Reconcile: replace the optimistic bubble with the real row.
-    setMessages(prev => {
-      const withoutTmp = prev.filter(m => m.id !== clientId)
-      if (sendError) {
-        // Keep it visible as failed — user can retry or dismiss.
-        return [...withoutTmp, { ...optimistic, _pending: false, _failed: true }]
-      }
-      if (!data) return withoutTmp
-      const exists = withoutTmp.find(m => m.id === data.id)
-      if (exists) return withoutTmp
-      return [...withoutTmp, data]
-    })
-
-    // Database-side rate limit (messages_rate_limit trigger) — the
-    // limit is enforced for every insert path, not just this UI.
-    if (sendError) {
-      setSendError(
-        sendError.message === 'RATE_LIMITED'
-          ? 'You are sending messages too quickly. Please take a short break.'
-          : ''
-      )
-      setSending(false)
-      return
-    }
-
-    await supabase.from('engagement_metrics').upsert({
-      user_id: currentUser,
-      week_id: weekId,
-      messages_sent: 1
-    }, { onConflict: 'user_id,week_id' })
-
-    setSending(false)
-
-    // Check if we should send next question
-    if (s2Progress && !sendingBot) {
-      const nextQ = (s2Progress.last_question_sent || 0) + 1
-      const lastBotIdx = messages.map(m => m.is_bot).lastIndexOf(true)
-      const msgsSinceBot = lastBotIdx === -1
-        ? messages.filter(m => !m.is_bot).length
-        : messages.slice(lastBotIdx + 1).filter(m => !m.is_bot).length
-
-      // All 20 questions are free to ask and answer; nothing gates this.
-      if (msgsSinceBot >= 1) {
-        setTimeout(() => {
-          sendBotQuestion(nextQ, s2Progress, currentUser, matchId)
-        }, 1000)
-      }
-    }
-  }
-
   async function handleMeetupConfirm() {
     const weekId = getWeekId()
     await supabase.from('engagement_metrics').upsert({
@@ -460,24 +371,6 @@ export default function Chat() {
       meetup_confirmed: true
     }, { onConflict: 'user_id,week_id' })
     setMeetupConfirmed(true)
-  }
-
-  function handleKeyPress(e) {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault()
-      handleSend()
-    }
-  }
-
-  async function retryMessage(failedMsg) {
-    // Retry a failed send through the same optimistic path, but
-    // reusing the original text (it was never lost).
-    setMessages(prev => prev.filter(m => m.id !== failedMsg.id))
-    setNewMessage(failedMsg.content)
-  }
-
-  function discardMessage(failedMsg) {
-    setMessages(prev => prev.filter(m => m.id !== failedMsg.id))
   }
 
   function renderMessage(msg, index) {
@@ -516,12 +409,6 @@ export default function Chat() {
         {stateNote ? (
           <span className={`message-state${msg._failed ? ' message-state-failed' : ''}`}>
             {stateNote}
-            {msg._failed && (
-              <>
-                <button className="message-retry" onClick={() => retryMessage(msg)}>Retry</button>
-                <button className="message-retry message-retry-dim" onClick={() => discardMessage(msg)}>Discard</button>
-              </>
-            )}
           </span>
         ) : (
           <p className="message-time">
@@ -687,28 +574,20 @@ export default function Chat() {
               : 'This match has ended.'}
           </span>
         </div>
-      ) : TYPED_CHAT_ENABLED ? (
-      <div className="chat-input-area">
-        {sendError && (
-          <div className="chat-error" role="alert">{sendError}</div>
-        )}
-        <textarea
-          className="chat-input"
-          placeholder="Type your answer..."
-          value={newMessage}
-          onChange={e => setNewMessage(e.target.value)}
-          onKeyPress={handleKeyPress}
-          rows={1}
-        />
-        <button
-          className="chat-send-btn"
-          onClick={handleSend}
-          disabled={!newMessage.trim() || sending}
-        >
-          {sending ? '...' : '➤'}
-        </button>
-      </div>
-      ) : null}
+      ) : (
+        <div className="chat-input-area chat-input-blocked">
+          <span>Guided questions only. Typed chat is not available.</span>
+          {(s2Progress?.last_question_sent || 0) < section2Questions.length && (
+            <button
+              className="chat-send-btn"
+              disabled={sendingBot}
+              onClick={() => sendBotQuestion((s2Progress?.last_question_sent || 0) + 1, s2Progress, currentUser, matchId)}
+            >
+              Next question
+            </button>
+          )}
+        </div>
+      )}
     </div>
   )
 }

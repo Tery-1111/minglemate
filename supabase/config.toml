@@ -421,6 +421,11 @@ enabled = true
 [functions.payment-callback]
 verify_jwt = false
 
+# IntaSend posts collection events without a Supabase JWT. Authenticity is
+# the webhook challenge plus a server-side invoice status lookup.
+[functions.intasend-webhook]
+verify_jwt = false
+
 # Account deletion runs as the authenticated user and derives identity from the
 # verified JWT (auth.uid()), so JWT verification must stay ON. The function then
 # switches to a service-role client for storage cleanup, finalisation and the
