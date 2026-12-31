@@ -116,6 +116,10 @@ export default function ProfileSetup({ mode = 'basics' }) {
       setError('Please fill in all required fields.')
       return
     }
+    if (!/^[A-Za-z][A-Za-z' -]{0,58}[A-Za-z]$/.test(form.full_name.trim()) || /https?:|www\.|@|\d{7,}/i.test(form.full_name)) {
+      setError('Name may only contain letters, spaces, hyphens and apostrophes.')
+      return
+    }
     if (parseInt(form.age) < 18) {
       setError('You must be at least 18 years old.')
       return
@@ -166,14 +170,6 @@ export default function ProfileSetup({ mode = 'basics' }) {
       setError('Could not load your saved profile. Refresh and try again so existing details are not overwritten.')
       return
     }
-    if (!form.bio.trim()) {
-      setError('Please fill in all required fields.')
-      return
-    }
-    if (form.bio.trim().length < 50) {
-      setError('Bio must be at least 50 characters.')
-      return
-    }
     if (!form.phone || !form.whatsapp_number) {
       setError('Please enter your phone and WhatsApp number.')
       return
@@ -194,7 +190,6 @@ export default function ProfileSetup({ mode = 'basics' }) {
     const { error: upsertError } = await supabase
       .from('users')
       .update({
-        bio: form.bio.trim(),
         phone: form.phone,
         whatsapp_number: form.whatsapp_number,
         display_phone: form.display_phone || form.phone,
@@ -293,15 +288,6 @@ export default function ProfileSetup({ mode = 'basics' }) {
 
         {isContact && (
           <>
-            <textarea
-              className="profile-input profile-textarea"
-              name="bio"
-              placeholder="Write a short bio (minimum 50 characters)..."
-              value={form.bio}
-              onChange={handleChange}
-            />
-            <p className="bio-counter">{form.bio.length} / 50 minimum</p>
-
             <p className="contact-section-label">📞 Contact Details</p>
             <p className="contact-section-sub">
               Your phone number, WhatsApp number and social handles are not public. They are only

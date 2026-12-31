@@ -24,7 +24,7 @@ export const STEP_LABEL = {
   basics: 'Your basics: name, age, gender and where you live',
   interests: 'Pick at least 3 interests',
   section1: 'Answer the 50 compatibility questions',
-  contact: 'Your bio (at least 50 characters), phone and WhatsApp',
+  contact: 'Your phone and WhatsApp',
   photos: 'Upload your face photo and your full-body photo'
 }
 
@@ -37,7 +37,6 @@ export const MISSING_LABEL = {
   campus: 'campus',
   interests: 'at least 3 interests',
   section1: 'the 50 compatibility questions',
-  bio: 'bio of at least 50 characters',
   phone: 'phone number',
   whatsapp_number: 'WhatsApp number',
   photo_facial: 'face photo',
