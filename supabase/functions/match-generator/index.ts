@@ -127,15 +127,16 @@ serve(async (req) => {
     let authorized = false
     if (token) {
       try {
-        const { data } = await supabase.auth.getUser(token)
-        if (data?.user) {
-          const { data: member } = await supabase
-            .from('admin_users')
-            .select('user_id')
-            .eq('user_id', data.user.id)
-            .maybeSingle()
-          authorized = Boolean(member)
-        }
+        const userClient = createClient(
+          Deno.env.get('SUPABASE_URL') ?? '',
+          Deno.env.get('SUPABASE_ANON_KEY') ?? '',
+          { global: { headers: { Authorization: authHeader } } }
+        )
+        const { data: allowed, error: permError } = await userClient.rpc(
+          'admin_has_permission',
+          { p_permission: 'matching.run' }
+        )
+        authorized = !permError && allowed === true
       } catch {
         authorized = false
       }

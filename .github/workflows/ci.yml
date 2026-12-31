@@ -118,3 +118,6 @@ jobs:
 
       - name: Structured public profile tests
         run: npm run test:structured-profile
+
+      - name: Admin phase 1 RBAC tests
+        run: npm run test:admin-phase1
