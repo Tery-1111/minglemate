@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { track, identifyUser } from '../lib/analytics'
+import Turnstile from '../components/Turnstile'
 import './Login.css'
 
 // One-time code screen for email signup. Reachable from Signup (after
@@ -27,6 +28,13 @@ export default function VerifyCode() {
   const [resendError, setResendError] = useState(
     location.state?.resendFailed ? "Couldn't send a new code. Please try again shortly." : ''
   )
+  const [captchaToken, setCaptchaToken] = useState(null)
+  const captchaRef = useRef(null)
+
+  function resetCaptcha() {
+    setCaptchaToken(null)
+    captchaRef.current?.reset()
+  }
 
   const inputRef = useRef(null)
   useEffect(() => { inputRef.current?.focus() }, [])
@@ -75,7 +83,9 @@ export default function VerifyCode() {
     const { error: resendError } = await supabase.auth.resend({
       type: 'signup',
       email,
+      options: { captchaToken },
     })
+    resetCaptcha()
 
     setResending(false)
 
@@ -144,6 +154,9 @@ export default function VerifyCode() {
               ? `Resend in ${resendLeft}s`
               : 'Resend code'}
         </button>
+
+        {/* Resend is CAPTCHA-protected. verifyOtp is not. */}
+        <Turnstile ref={captchaRef} onToken={setCaptchaToken} />
 
         {resendError && <p className="login-error">{resendError}</p>}
         {tooMany && resendLeft <= 0 && (

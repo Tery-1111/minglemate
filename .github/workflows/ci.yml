@@ -104,6 +104,9 @@ jobs:
       - name: OTP flow tests
         run: npm run test:otp
 
+      - name: Turnstile CAPTCHA tests
+        run: npm run test:turnstile
+
       - name: Section 1 production migration tests
         run: npm run test:section1-db
 

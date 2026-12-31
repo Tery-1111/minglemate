@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import Turnstile from '../components/Turnstile'
@@ -17,6 +17,12 @@ export default function ForgotPassword() {
   const [sent, setSent] = useState(false)
   const [error, setError] = useState('')
   const [captchaToken, setCaptchaToken] = useState(null)
+  const captchaRef = useRef(null)
+
+  function resetCaptcha() {
+    setCaptchaToken(null)
+    captchaRef.current?.reset()
+  }
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -36,6 +42,7 @@ export default function ForgotPassword() {
     )
 
     setLoading(false)
+    resetCaptcha()
 
     if (resetError) {
       // Generic only — never resetError.message (could confirm which
@@ -97,7 +104,7 @@ export default function ForgotPassword() {
               {/* Cloudflare Turnstile — token passed to
                   resetPasswordForEmail via options.captchaToken, same
                   pattern as Login/Signup. */}
-              <Turnstile onToken={setCaptchaToken} />
+              <Turnstile ref={captchaRef} onToken={setCaptchaToken} />
             </form>
 
             <p className="login-signup">

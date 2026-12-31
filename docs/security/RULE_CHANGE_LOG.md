@@ -349,5 +349,11 @@ CHANGED (owner-approved 2026-12-31 17:56 EAT). A client update of `campus_id` is
 NEW (owner-approved 2026-12-31 17:56 EAT). A client insert derives `campus_id` from the verified email through `public.campus_id_for_verified_email`. A submitted campus is not stored.
 - Object: trigger `trg_campus_server_side` on `public.users`.
 
+## Turnstile CAPTCHA — UI only
+
+No rule change. Owner-approved 2026-12-31 19:11 EAT. Confirmation-code resend now sends the Turnstile token, and each auth screen resets the widget after an attempt because the token is single-use. With no site key, submission is still allowed.
+- Objects: `src/pages/Login.jsx`, `src/pages/VerifyCode.jsx`, `src/pages/Signup.jsx`, `src/pages/ForgotPassword.jsx`, `src/components/Turnstile.jsx`.
+
+
 
 
