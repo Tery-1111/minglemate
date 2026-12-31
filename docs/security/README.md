@@ -4,7 +4,7 @@ This folder holds the 2026-12-31 evidence audit and the Fastify design. Applicat
 
 | File | Purpose |
 |---|---|
-| [SECURITY_AUDIT.md](SECURITY_AUDIT.md) | All 167 controls, counts, NEEDS VERIFICATION list, smallest-change backlog |
+| [SECURITY_AUDIT.md](SECURITY_AUDIT.md) | Re-scored 167 controls: live-today status, closer, priority, and projected status |
 | [FASTIFY_BACKEND_DESIGN.md](FASTIFY_BACKEND_DESIGN.md) | When Fastify is and is not justified; phased plan |
 | [SECURITY_OVERVIEW.md](SECURITY_OVERVIEW.md) | Current stack and authority boundaries |
 | [SECURITY_REQUIREMENTS.md](SECURITY_REQUIREMENTS.md) | How the 167 controls are judged |

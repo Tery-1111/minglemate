@@ -1,428 +1,247 @@
-# MingleMate security audit — 167 controls
+# MingleMate security audit — 167 controls (re-score)
 
 **Date:** 2026-12-31  
-**Scope:** repository `main` at `eefeebb`, live frontend headers at `https://minglemate.vercel.app`.  
-**Out of scope for this pass:** production Supabase dashboard, Auth settings, Edge Function secrets, live `pg_policies` / grants. Those items are **NEEDS VERIFICATION**.  
-**Method:** static inspection of `src/`, `supabase/migrations/`, `supabase/sql/production/`, `supabase/functions/`, `vercel.json`, CI, tests, and existing security docs. Live HTTP headers were fetched. Production database and dashboard were not queried.  
-**Rule used:** a control is **IMPLEMENTED** only when evidence shows the requirement holds **and** a test or live observation proves it. Code without a proving test is **PARTIAL**.  
-**Remediation rule:** smallest change that closes the gap; reuse existing Supabase Auth, RLS, RPCs, Edge Functions, and tables. Existing mechanisms that already suffice are flagged. Fastify is not required to close most of these gaps.
+**Code baseline:** `origin/main` at `e8e444f`, plus open PR branches #56, #57, and #58.  
+**Production rule:** this re-score does not query the production database or dashboard. Live production state for admin phases is taken from the owner instruction and `docs/security/RULE_CHANGE_LOG.md` on main. SQL file headers that still say `STATUS: NOT APPLIED` are noted, but the owner stated PRs #46, #49, #47, and #51–#54 are merged and applied.  
+**Scoring rule:** IMPLEMENTED still requires evidence and a test or live observation. A merged control with a CI test can be PARTIAL when a dashboard or production check remains.
 
-Known product facts used throughout:
+## Live-state map
 
-- Chat inserts require `is_bot = true` (`supabase/sql/production/20261230120000_production_admin_matches_messages_progress.sql`; `src/pages/Chat.jsx` `TYPED_CHAT_ENABLED = false`).
-- Owner rule: no user-authored free text visible to any other user.
-- A legacy deployed-only `intasend-webhook` Edge Function is reported to unlock payments without provider verification (being fixed elsewhere). It is absent from this repository.
+| State | What it means here |
+|---|---|
+| LIVE | On `main` and applied to production: PRs #46, #49, #47, #51, #52, #53, #54 |
+| MERGED NOT LIVE | PR #55 is on `main`. Its production SQL failed. Hotfix PR #58 is open and not treated as live |
+| OPEN NOT LIVE | PR #56 (H1, H2, M4, H7) and PR #57 (M1–M3, M5, L1–L4) |
+| OWNER ACTION PENDING | TOTP enable and admin enrolment; Turnstile site key and CAPTCHA; leaked-password protection; backups confirmation; GitHub branch protection and secret scanning; burned anon-key rotation; IntaSend secrets |
 
----
-
-## 1. Counts
+## Counts — live today
 
 | Status | Count |
 |---|---:|
 | IMPLEMENTED | 2 |
-| PARTIAL | 97 |
-| MISSING | 44 |
+| PARTIAL | 110 |
+| MISSING | 30 |
 | NOT APPLICABLE | 4 |
-| NEEDS VERIFICATION | 20 |
+| NEEDS VERIFICATION | 21 |
 | **Total** | **167** |
 
-IMPLEMENTED: **33** (HTTPS/TLS, live headers), **145** (lockfile + `npm ci` in CI).
-
----
-
-## 2. Architecture snapshot (what exists today)
-
-| Layer | Reality |
-|---|---|
-| Frontend | Vite + React 19 SPA on Vercel |
-| Auth | Supabase Auth (password, Google, email OTP confirmation, password reset) |
-| Data | Postgres 17 via PostgREST + RLS + SECURITY DEFINER RPCs |
-| Privileged HTTP | Supabase Edge Functions: `initiate-payment`, `payment-callback`, `match-generator`, `send-notification`, `request-account-deletion`, `health` |
-| Fastify | Not present |
-| Production schema | Hand-applied files under `supabase/sql/production/`. Staging/chain files under `supabase/migrations/` are not a proof of production state |
-
-Production SQL files that record **APPLIED**: `20261022150000`, `20261022160000`, `20261022170000`, `20261116090000`, `20261115090000`, `20261115120000`, `20261213230000`.  
-Files that still say **NOT APPLIED** in their header: `20261022180000`, `20261206120000`, `20261206130000`. Later application is unverified here.  
-`20261230120000` and `20261231120000` are in the production folder; live application was not re-checked in this pass.
-
----
-
-## 3. Full 167-row table
-
-Legend: **I** IMPLEMENTED · **P** PARTIAL · **M** MISSING · **N/A** NOT APPLICABLE · **NV** NEEDS VERIFICATION.
-
-### 3.1 Identity and account security
-
-| No. | Control | Status | Evidence | Gap / smallest close |
-|---:|---|---|---|---|
-| 1 | Authentication | P | `src/pages/Signup.jsx`, `Login.jsx`, `VerifyCode.jsx`, `AuthGuard.jsx` (`getUser()` + `email_confirmed_at`). `scripts/test-otp-flow.mjs` mocks the client. | Live Auth project settings unverified. Smallest close: confirm dashboard Auth providers and email confirmation; add one hosted smoke test later. |
-| 2 | Password security | NV | App never stores passwords. Hashing is Supabase Auth. `supabase/config.toml` is local-only (`minimum_password_length = 6`). | Check production: hash algorithm, min length, leaked-password protection. Raise min length in dashboard if below 8. No app rewrite. |
-| 3 | Email verification | P | `AuthGuard.jsx` blocks unconfirmed users. Local `enable_confirmations = true`. | Confirm production “Confirm email” is on. Existing AuthGuard already enforces the app side. |
-| 4 | Password reset security | P | `ForgotPassword.jsx` + `ResetPassword.jsx` use `resetPasswordForEmail` / `updateUser`. Recovery session required. | Confirm production reset-token TTL and single-use. Keep Supabase reset; do not build a custom token table. |
-| 5 | MFA | M | No MFA UI. Local `auth.mfa.totp.enroll_enabled = false`. | Enable TOTP in dashboard for admin accounts; gate `/admin` and `is_admin()` on `aal2`. No custom MFA. |
-| 6 | Brute-force protection | P | Turnstile on login/signup/reset (`Turnstile.jsx`). Local Auth rate limits in `config.toml`. | Confirm production CAPTCHA + Auth rate limits. Existing Supabase controls suffice if enabled. |
-| 7 | Account enumeration protection | P | Login/signup/reset/OTP screens show generic errors (`Login.jsx`, `Signup.jsx` `user_already_exists`, `ForgotPassword.jsx`, `VerifyCode.jsx`). | Confirm GoTrue production responses. Client path already exists. |
-| 8 | Account takeover protection | M | No new-device / unusual-login detection or user-facing recovery beyond email reset. | Smallest close: enable Auth email notifications for password/email change; document recovery. Skip custom anomaly ML. |
-| 9 | Reauthentication | M | No password-change screen. Local `secure_password_change = false`. Account deletion uses current session only. | Enable `secure_password_change` in dashboard; require recent login before deletion if Auth supports it. |
-| 10 | Account recovery security | P | Recovery is email-link only (`ResetPassword.jsx`). | Confirm redirect allow-list includes `/reset-password` only. Keep email recovery; add MFA for admins (control 5). |
-
-### 3.2 Authorization and access control
-
-| No. | Control | Status | Evidence | Gap / smallest close |
-|---:|---|---|---|---|
-| 11 | RBAC | P | `admin_users` + `is_admin()` / `am_i_admin()` in `20261231120000_production_admin_backend.sql`. No moderator/superadmin roles. | Keep two roles (user, admin) until moderation actions exist. Do not invent a role matrix now. |
-| 12 | Permission-based authorization | P | Admin RPCs re-check `is_admin()`. User operations rely on RLS + grants. | Sufficient if live RLS matches production SQL. Verify, do not add a permission service. |
-| 13 | Object-level authorization | P | Pairing helpers `users_are_paired` / `is_section2_partner` (`20261115090000`). Matches SELECT participant-only (`20261115120000`). Payment intents revoked from clients (`20261022150000`). | Live `users` / `messages` SELECT policies are not fully recorded in production SQL. Verify with `inspect_state.sql` / `audit_rls.sql`. |
-| 14 | Ownership verification | P | Users UPDATE own-row + column grants (H-1 migration + production hotfixes). Matches client UPDATE revoked. Photos storage path = `auth.uid()`. | Confirm production `users` UPDATE grants. Existing grants/triggers are the close. |
-| 15 | Message authorization | P | Insert policy requires `sender_id = auth.uid()`, `is_bot = true`, pairing, no block (`20261230120000`). SELECT policy is in the chain (`messages_select_participants`) but not restated in production SQL. | Verify production SELECT policy. Keep bot-only inserts. |
-| 16 | Profile access control | P | Contact columns withheld (`20261022160000`). `profiles_public` is `security_invoker` and includes `bio` (`20261022150000`). `MatchDetail.jsx` shows partner `bio`. | Owner free-text rule: stop exposing `bio` / `profile_prompts` to other users (drop from `profiles_public` and partner reads). Keep own-profile edit. |
-| 17 | Administrative authorization | P | Admin RPCs check `is_admin()`. `Admin.jsx` uses `getSession()` then `am_i_admin()`. Another agent is changing admin code on other branches. | Confirm production admin SQL applied and membership row exists. Add MFA (control 5). Do not move admin RPCs to Fastify. |
-| 18 | Privilege escalation prevention | P | `admin_users` RLS on, no client policies, grants revoked. Users cannot write `status` / `reputation_score` after H-1 + `20261213230000`. | Verify live grants. Existing revoke + trigger is the close. |
-| 19 | Deny-by-default | P | Several tables revoke client access (`payment_intents`, `admin_*`). `photos_select_authenticated` uses `true` (`20261231120000_production_parity.sql`). | Verify every exposed table has RLS on. Enable RLS where off; do not add a new API gateway for this. |
-| 20 | Administrative action restrictions | P | Campus RPCs exist. Production admin SQL has no suspend/ban/delete-user RPC. `guard_users_client_update` blocks self-unsuspend if already suspended. | Smallest close: one `admin_set_user_status` RPC that checks `is_admin()` and writes `admin_audit_log`. Reuse existing tables. |
-
-### 3.3 Session and token security
-
-| No. | Control | Status | Evidence | Gap / smallest close |
-|---:|---|---|---|---|
-| 21 | Session management | P | `@supabase/supabase-js` session. `AuthGuard` revalidates with `getUser()`. | Confirm production session settings. Keep Supabase Auth as the only session authority. |
-| 22 | Session expiration | NV | Local `jwt_expiry = 3600`. `[auth.sessions]` commented out. | Check production JWT expiry, inactivity timeout, time-box. |
-| 23 | Session revocation | P | `signOut()` on logout/reset/delete. No “sign out all devices” UI. | Smallest close: call `signOut({ scope: 'global' })` on password reset (already signs out) and add one Settings action. |
-| 24 | Logout invalidation | P | `Home.jsx` / `Settings.jsx` call `signOut()`. | Confirm refresh-token revoke on logout in production Auth. |
-| 25 | Device/session management | M | No session list UI. | Optional later: Supabase Auth session list if the plan exposes it. Not a launch blocker if global sign-out exists. |
-| 26 | Secure cookies | P | SPA stores session in JS storage (supabase-js default), not HttpOnly cookies. XSS can steal tokens. | Keep bearer-in-JS for the SPA. Tighten CSP (`unsafe-inline`). Do not invent a cookie session layer. |
-| 27 | Access-token lifecycle | NV | Local JWT 1 hour. | Check production JWT expiry. Keep ≤ 1 hour. |
-| 28 | Refresh-token rotation | NV | Local `enable_refresh_token_rotation = true`. | Check production rotation is on. |
-| 29 | Token revocation | P | Logout and user delete revoke sessions in app flows. Access JWTs remain valid until expiry (Supabase behaviour). | Keep short JWT expiry. For admin/payment, Edge Functions already call `auth.getUser()`. |
-| 30 | Token reuse detection | NV | Local `refresh_token_reuse_interval = 10`. | Check production reuse detection / rotation. |
-| 31 | Token verification | P | Edge Functions use `auth.getUser(token)`. `payment-callback` has `verify_jwt = false` (correct for Daraja). `match-generator` `bearerRole()` decodes JWT payload after gateway verify. | Keep `getUser()`. If Fastify is added later, verify JWKS + iss + aud + exp + alg. Do not add Fastify just for this. |
-| 32 | Password-change invalidation | NV | Reset flow signs out after `updateUser`. Other-session revoke on password change is an Auth setting. | Check production “revoke sessions on password change”. |
-
-### 3.4 API and application security
-
-| No. | Control | Status | Evidence | Gap / smallest close |
-|---:|---|---|---|---|
-| 33 | HTTPS/TLS | I | Live `https://minglemate.vercel.app` returns HTTPS and `strict-transport-security: max-age=63072000; includeSubDomains; preload`. | None for the SPA. Confirm Supabase API is HTTPS-only (default). |
-| 34 | Rate limiting | P | `initiate-payment` 5 STK/hour/user. Chain has `messages_rate_limit`; production SQL does not restate it. Auth rate limits are dashboard. | Confirm production Auth limits. Add the existing message-rate trigger to production if absent. No Fastify required. |
-| 35 | CORS | P | Edge allow-list for production + localhost. Unknown Origin still receives `ALLOWED_ORIGINS[0]` (browser still blocks mismatch). Live SPA sends `access-control-allow-origin: *` (Vercel static default). | Smallest close: return no ACAO (or 403) when Origin is not allow-listed. SPA `*` is not the data API. |
-| 36 | CSRF protection | N/A | Browser calls Supabase with `Authorization` bearer, not cookie session auth. | Remains N/A unless Fastify introduces cookie sessions. If it does, add CSRF then. |
-| 37 | XSS protection | P | No `dangerouslySetInnerHTML`. React escapes text. CSP allows `'unsafe-inline'` for scripts/styles. | Keep React escaping. Later: nonce CSP if inline scripts can be removed. Bio display is a privacy issue, not XSS. |
-| 38 | SQL injection protection | P | Client uses supabase-js. RPCs use parameters. | Keep parameterized access. Review any future dynamic SQL. |
-| 39 | NoSQL injection protection | N/A | No NoSQL store. | None. |
-| 40 | Input validation | P | Payment phone/purpose checks; photo client checks; profile length checks. No shared schema layer. | Add missing server checks on existing RPCs/Edge Functions (bio length already `bio_max_300`). Do not add Fastify solely for JSON schema. |
-| 41 | Output validation | P | Contact columns revoked; `my_payment_status` omits secrets. `profiles_public` still returns `bio`. | Narrow `profiles_public` columns. Existing views/grants are the tool. |
-| 42 | Security headers | P | Live CSP, HSTS, `X-Frame-Options: DENY`, `nosniff`, Referrer-Policy, Permissions-Policy. CSP has `unsafe-inline`. No header test in CI. | Keep current `vercel.json` headers. Optional CI curl check. |
-| 43 | Error handling | P | Auth screens use generic errors. `initiate-payment` and `send-notification` 500 bodies can include `error.message`. `PhotoUpload.jsx` shows `uploadError.message`. | Return generic client errors from those three paths. |
-| 44 | HTTP method restrictions | P | `request-account-deletion` rejects non-POST. Other functions rely on platform defaults. | Add the same method check to client-facing Edge Functions. |
-| 45 | Request-size limits | NV | Platform limits not recorded in repo. | Check Vercel / Supabase Edge body limits. |
-| 46 | Pagination limits | P | Admin lists page at 25; chat `.limit(200)`; messages `.limit(100)`. `config.toml` `max_rows = 1000` is local. | Confirm production `max_rows`. Existing limits are enough if live. |
-| 47 | SSRF protection | P | Edge fetches go to Daraja, OneSignal, Supabase. Callback URL is env-configured. | Keep allow-listed outbound hosts. Do not add a generic URL fetcher. |
-| 48 | WAF | NV | Vercel/Supabase WAF not visible in repo. | Check Vercel firewall / Supabase network settings. |
-| 49 | DDoS protection | P | Vercel + Supabase platform absorb baseline traffic. App has payment throttle only. | Rely on platform DDoS. Add Auth CAPTCHA if off. |
-| 50 | API version security | M | No versioned public API; PostgREST + function names are unversioned. | Inventory deployed functions; delete unused ones (`intasend-webhook` after replacement). |
-
-### 3.5 File and media security
-
-| No. | Control | Status | Evidence | Gap / smallest close |
-|---:|---|---|---|---|
-| 51 | Upload authentication | P | Uploads use the user session (`Photos.jsx`, `PhotoUpload.jsx`). Storage insert policy requires authenticated owner folder. | Verify live storage policies. Existing policies suffice if applied. |
-| 52 | Upload authorization | P | `user_photos_owner_insert` path folder = `auth.uid()` (`20261108190000`, parity migration). | Verify live. |
-| 53 | File-size restrictions | P | Client 5 MB cap. Local storage `file_size_limit = 50MiB`. | Set production bucket limit to 5 MB. Dashboard setting, no new service. |
-| 54 | File-type validation | P | Client allows JPEG/PNG/WebP. | Set bucket `allowed_mime_types` to `image/jpeg` (uploads are re-encoded JPEG). |
-| 55 | Magic-byte validation | P | Client sniffs magic bytes. Direct Storage API can skip the UI. | Bucket MIME + size is the smallest server close. Optional Edge sniff only if abuse appears. |
-| 56 | Filename randomization | P | `Photos.jsx` uses `{uid}/{type}_{timestamp}.jpg`. `PhotoUpload.jsx` uses `{uid}/{slot}.jpg`. | Accept owner-folder names; authorization is the folder, not the filename. |
-| 57 | Malware scanning | M | No scanner. | Skip until uploads are non-image or public. Images are re-encoded JPEG. |
-| 58 | Image processing security | P | Client `resizeImage` to 1200px JPEG. No server decode. | Keep client resize + bucket limits. |
-| 59 | Private storage | P | Production record: `user-photos` private; public read policies dropped (`20261108190000`, `20261230120000`). | Re-confirm bucket is private in dashboard. |
-| 60 | Signed URLs | P | `src/lib/photoUrls.js` TTL 3600s. | Acceptable. Shorten TTL later if links leak. |
-| 61 | File access authorization | P | `can_view_user_photos` + `user_photos_authorized_read`. Production SQL notes rolled-back tests on 2026-11-13. | Re-verify live; CI does not run storage tests. |
-| 62 | File deletion authorization | P | Owner delete policy on own folder. Account deletion cleans storage. | Verify live delete policy. |
-| 63 | Metadata protection | P | Uploads re-encoded to JPEG via canvas (`imageResize.js`), which typically drops EXIF. Not proven by a test. | Add one unit test that output has no GPS EXIF. No new pipeline. |
-| 64 | Upload abuse protection | M | No per-user upload quota. | Smallest close: Storage policy already limits to two slots if upsert paths stay fixed; add a simple rate limit only if abuse appears. |
-
-### 3.6 User privacy and data protection
-
-| No. | Control | Status | Evidence | Gap / smallest close |
-|---:|---|---|---|---|
-| 65 | Data minimization | P | App collects campus profile, photos, questionnaires, contacts. | Keep current fields. Do not add new PII. |
-| 66 | Data classification | M | No classification doc in repo before this audit. | Add `DATA_CLASSIFICATION.md` (this PR). No schema change. |
-| 67 | Profile privacy | P | No public directory. Discover shows limited cards. Pause exists. No per-field visibility except contact `share_*`. | Hide free text from others (control 16). Keep pause. |
-| 68 | Private messaging protection | P | Bot-only inserts; typed chat UI off. Partner can still read `bio`. | Keep bot-only chat. Hide bio/prompts from partners. |
-| 69 | Personal information protection | P | Phone/email/socials withheld from direct SELECT; reveal via `get_unlocked_contacts` after paid Connect + consent + no block (`20261108190000`). | Verify live grants. Existing RPC is the close. |
-| 70 | Location privacy | P | `residence_type` is coarse. Geolocation permission denied in headers. `profiles_public` includes `residence_type`. | Drop `residence_type` from partner-visible projection if it is not needed on match cards. |
-| 71 | Data retention | M | No retention schedule. | Write retention periods in privacy docs; implement deletion jobs later. |
-| 72 | Account deletion | P | Two-phase deletion SQL + Edge Function. Tests: `scripts/test-b1-retry.mjs`, account-deletion SQL scripts. `docs/ACCOUNT_DELETION_OUTSTANDING_VERIFICATION.md` still lists backup evidence as open. | Confirm production function + SQL applied. Existing flow is the close. |
-| 73 | Data export protection | M | No export feature. | If export is required, add one authenticated RPC that returns only `auth.uid()` rows. |
-| 74 | Consent management | P | Signup checkbox is required but not stored. Contact `share_*` flags are stored. | Persist `terms_accepted_at` on `users` via existing signup trigger. |
-| 75 | Data access restrictions | P | Admin sensitive reads need a reason and write `admin_audit_log` (`admin_user_detail`). | Confirm production admin SQL applied. |
-| 76 | Privacy-preserving notifications | P | `send-notification` requires pairing; caller supplies `message` text (max 500). | Ignore client `message`/`heading`; send a fixed “You have a new match” string. |
-| 77 | Privacy-safe analytics | P | PostHog: autocapture off, session recording off. Sentry: `sendDefaultPii: false`, strips cookies/headers. | Keep. Confirm production keys are set only in Vercel env. |
-
-### 3.7 Database and infrastructure security
-
-| No. | Control | Status | Evidence | Gap / smallest close |
-|---:|---|---|---|---|
-| 78 | Database access control | NV | Direct DB URL is not in the repo. Backup workflow expects a pooler secret. | Check who holds DB passwords and whether network restrictions are on. |
-| 79 | Least-privilege database accounts | P | Client uses anon key + user JWT. Edge Functions use service role. | Confirm no service role in Vercel frontend env. |
-| 80 | Supabase RLS | P | Many production tables enable RLS in production SQL. Production SQL never records `ALTER TABLE public.users ENABLE ROW LEVEL SECURITY` or `messages`. Chain does. Compatibility audit claims users RLS on — not re-verified here. | Run read-only `audit_rls.sql` on production. Enable RLS + existing policies where off. |
-| 81 | RLS policy testing | P | Scripts exist (`verify-rls-closure.mjs`, `test-users-update-hardening.mjs`) but CI skips hosted/local-stack RLS tests. | Run the existing scripts against staging; add them to CI when a stack is available. |
-| 82 | Service-role protection | P | `src/` has no service-role string. Edge Functions read `SUPABASE_SERVICE_ROLE_KEY`. | Confirm Vercel env has only `VITE_*` public keys. Add a CI grep of the built bundle. |
-| 83 | Database encryption at rest | NV | Supabase platform default; not visible in repo. | Confirm in dashboard / plan docs. |
-| 84 | Database encryption in transit | NV | App uses HTTPS to Supabase. Direct DB SSL setting unverified. | Confirm SSL enforcement. |
-| 85 | Network segmentation | NV | `config.toml` network restrictions are local defaults (allow all). | Check production DB network restrictions. |
-| 86 | Firewall rules | NV | Same as 85. | Same check. |
-| 87 | Administrative interface protection | P | `/admin` is an SPA route gated by `am_i_admin()`. Supabase Studio is dashboard-auth. | MFA for admin (control 5). Do not expose Studio. |
-| 88 | Environment separation | P | Docs name production `mhdjnhiqahsllbczbzpk` and staging `ifiewinipbxxfvzpzezd`. Historical CLI link pointed at staging. | Confirm Vercel production env points at production Supabase. |
-| 89 | Infrastructure patching | P | Dependabot PR #17 merged. CI uses Node 22. No patch policy. | Keep Dependabot; pin Node 24 if that is the owner target. |
-
-### 3.8 Secrets and cryptographic security
-
-| No. | Control | Status | Evidence | Gap / smallest close |
-|---:|---|---|---|---|
-| 90 | Secrets management | P | `.gitignore` ignores `.env*`. Edge secrets live in Supabase. | Confirm production secrets list (names only). |
-| 91 | API-key protection | P | Frontend uses `VITE_SUPABASE_ANON_KEY`. OneSignal app id is public in `index.html` (expected). | Confirm no secret `VITE_` vars. |
-| 92 | Secret rotation | M | `SECURITY-REPORT.md` records burned history secrets; rotation unverified. | Rotate anon key / any still-valid historical secrets. |
-| 93 | Encryption-key management | NV | JWT signing keys are Supabase-managed. | Confirm dashboard key access is owner-only. |
-| 94 | Encryption-key rotation | M | No documented rotation. | Document Supabase JWT key rotation steps. |
-| 95 | Sensitive-data encryption | M | Contacts stored as ordinary columns. | RLS + column grants are the current control. Application-level encryption is not the smallest close. |
-| 96 | Password hashing | P | Delegated to Supabase Auth. | Same dashboard check as control 2. |
-| 97 | Secure random generation | P | `initiate-payment` uses `crypto.randomUUID()` for `callback_key`. | Keep. |
-| 98 | Secret leakage prevention | P | `.env` ignored now. Commit `4d783d8` added `.env` historically. No secret scan in CI. | Add GitHub secret scanning / gitleaks in CI. Do not rewrite history unless a live secret is still valid. |
-
-### 3.9 Platform-specific business security
-
-| No. | Control | Status | Evidence | Gap / smallest close |
-|---:|---|---|---|---|
-| 99 | Subscription security | N/A | No subscription product. Connect / Force Connect are one-shot purchases. | None. |
-| 100 | Payment verification | P | `payment-callback` checks per-intent `ck`, amount, receipt; WP2 tests in `scripts/test-wp2-payment-callback.mjs`. Legacy `intasend-webhook` is deployed-only and reported unsafe. WP2 production SQL headers still say NOT APPLIED. | Finish the IntaSend fix already in flight. Confirm WP2 SQL applied. Keep verification in the existing Edge Function. |
-| 101 | Payment callback security | P | Daraja callback authenticated by intent ticket. `verify_jwt = false` is required. IntaSend path unverified in repo. | Same as 100. |
-| 102 | Transaction integrity | P | Unique `mpesa_transaction_id`; consume is conditional UPDATE; unlock RPCs re-read effect. | Confirm production unique constraints. |
-| 103 | Idempotency | P | Receipt unique + processed callback cache written last. Tests cover repeats. | Keep. |
-| 104 | Stage-purchase authorization | P | Unlock only after succeeded intent via `complete_connect_unlock` / `complete_force_connect`. Section 2 purchase refused. | Confirm live RPCs. React is not the authority (`Payment.jsx` uses `my_payment_status`). |
-| 105 | Pair-bound purchase protection | P | Connect requires `users_are_paired`. Force Connect refuses existing match. | Keep. |
-| 106 | Coin-system protection | N/A | No coin balance UI. Legacy `token_purchases` is historical. | Keep client grants revoked (`verify-rls-closure.mjs` intent). |
-| 107 | Gift transaction protection | P | `gift_transactions` appears in deletion SQL; no client gift flow found. | Confirm table RLS/grants on production. No new gift feature. |
-| 108 | Business-rule enforcement | P | Prices are server constants in `initiate-payment`. | Keep. Confirm deployed function matches repo. |
-| 109 | Admin transaction auditing | P | `admin_overview` lists intents. Manual release path in `docs/MANUAL-PAYMENT-RECONCILIATION.md`. | Confirm WP2 review queue exists live. |
-| 110 | Fraud detection | M | No velocity/fraud rules beyond STK throttle and unresolved-purchase lock. | Keep the existing purchase lock. Add alerts on `refund_review_required` later. |
-
-### 3.10 Social safety and abuse prevention
-
-| No. | Control | Status | Evidence | Gap / smallest close |
-|---:|---|---|---|---|
-| 111 | User blocking | P | `user_blocks` RLS; message insert and `get_unlocked_contacts` honour blocks. | Verify live. Existing tables suffice. |
-| 112 | User reporting | P | `reports_insert_after_contact`; Chat report prompt writes `reason`. | Keep. Report text is admin-only. |
-| 113 | Moderation controls | P | Admin can list reports. No suspend/hide action in production admin SQL. | Add one admin status RPC (control 20). |
-| 114 | Spam prevention | P | Typed chat off; bot-only inserts. Payment throttle exists. | Keep bot-only. Confirm message rate trigger on production. |
-| 115 | Harassment prevention | P | Block + report exist. No pattern detection. | Existing block/report is enough for now. |
-| 116 | Fake-account detection | P | Email confirmation + Turnstile. Campus is client-set `campus_id` after domain lookup (`ProfileSetup.jsx`). | Derive `campus_id` in `handle_new_user` / a trigger from the verified auth email; revoke client UPDATE of `campus_id`. |
-| 117 | Account suspension | P | Client cannot clear suspension (`20261213230000`). No admin UI/RPC to suspend. Discover suspension filter lives in the H-1 migration; production application unverified. | Same admin status RPC as control 20. Confirm `discover_candidates` excludes suspended users. |
-| 118 | Ban evasion controls | M | No device/email reuse detection. | Defer. Email confirmation is the current control. |
-| 119 | Moderator permissions | M | Only `admin_users`. | Defer until a second operator exists. |
-| 120 | Moderation audit trail | P | Sensitive admin views audited. Report listing is not an action log. | Write `admin_audit_log` from the new status RPC. |
-
-### 3.11 Logging, monitoring and audit trails
-
-| No. | Control | Status | Evidence | Gap / smallest close |
-|---:|---|---|---|---|
-| 121 | Structured logging | M | Edge Functions use `console.error`. | Add JSON `console.log` fields on existing functions. No new log stack required. |
-| 122 | Authentication logging | NV | Supabase Auth logs exist on the platform. | Confirm log access and retention in dashboard. |
-| 123 | Authorization logging | M | RLS denials are not application-logged. | Rely on Supabase API logs; no custom deny logger yet. |
-| 124 | Admin audit trails | P | `admin_audit_log` for sensitive detail reads. | Confirm table exists live. |
-| 125 | Account-change auditing | M | No app audit of password/email/MFA changes. | Enable Auth notification emails; dashboard logs. |
-| 126 | Session monitoring | M | None in app. | Defer. |
-| 127 | Payment auditing | P | Intent bookkeeping columns, receipts, review flags. | Confirm WP2 columns live. |
-| 128 | Upload monitoring | M | Rejected uploads are client-only. | Optional Storage logs in dashboard. |
-| 129 | Rate-limit monitoring | M | 429s are not aggregated. | Defer. |
-| 130 | Security alerts | M | `system_alerts` on report volume. No paging. | Point existing `system_alerts` at an owner email/webhook if `pg_net` is already enabled. |
-| 131 | Log protection | NV | Log access is dashboard/Vercel. | Confirm only owners can read logs. |
-| 132 | Sensitive-data redaction | P | Sentry strips PII. Payment code logs intent ids, not secrets. | Keep. Avoid logging tokens/phones. |
-| 133 | Request correlation | M | No request IDs. | Add `x-request-id` only if Fastify is introduced. |
-| 134 | Log retention | NV | Platform retention unknown. | Check Supabase/Vercel retention. |
-
-### 3.12 Backup and disaster recovery
-
-| No. | Control | Status | Evidence | Gap / smallest close |
-|---:|---|---|---|---|
-| 135 | Automated backups | P | `.github/workflows/weekly-db-backup.yml` is manual-only and documented disabled. Supabase plan backups unverified. `docs/BACKUP_PREFLIGHT_REPORT.md` verdict NOT READY (2026-10-21). | Enable Supabase scheduled backups if the plan includes them. That is smaller than operating GitHub dump artifacts. |
-| 136 | Backup encryption | NV | Depends on Supabase / artifact storage. | Confirm. |
-| 137 | Backup access control | NV | Same. | Confirm. |
-| 138 | Backup isolation | M | No isolated copy documented. | Use provider backups in a separate project/account. |
-| 139 | Backup retention | M | Workflow artifact retention 7 days if enabled. | Set provider retention. |
-| 140 | Restore testing | M | No restore test recorded. | One documented restore to staging. |
-| 141 | Recovery procedures | P | Matching rollback docs exist. Backup preflight lists gaps. | Write one restore runbook. |
-| 142 | Recovery objectives | M | No RPO/RTO. | Owner decision: write two numbers. |
-| 143 | Backup monitoring | M | No failed-backup alert. | Use provider backup alerts if available. |
-
-### 3.13 Development and supply-chain security
-
-| No. | Control | Status | Evidence | Gap / smallest close |
-|---:|---|---|---|---|
-| 144 | Dependency scanning | P | Dependabot PR merged. CI does not run `npm audit`. | Add `npm audit --omit=dev` or keep Dependabot alerts on. |
-| 145 | Lockfile integrity | I | `package-lock.json` committed. CI runs `npm ci`. | None. |
-| 146 | Automated dependency updates | P | Historical Dependabot PRs. No `dependabot.yml` in the tree now. | Re-add a minimal Dependabot config. |
-| 147 | Secret scanning | M | No CI secret scan. | Enable GitHub secret scanning. |
-| 148 | SAST | M | ESLint only. | Optional later. |
-| 149 | DAST | M | None. | Optional later. |
-| 150 | API security testing | P | WP2 payment tests run in CI. | Keep. Add IntaSend negative test when that function lands in repo. |
-| 151 | Authorization testing | P | Users-update tests run in CI. RLS closure script is excluded from CI. | Run existing RLS scripts on staging; no new framework. |
-| 152 | Fuzz testing | M | None. | Defer. |
-| 153 | Code review | P | Changes land via PRs. Required reviews unverified. | Require one review on `main` if not already. |
-| 154 | CI/CD security | P | CI `permissions: contents: read`. Vercel deploy path unverified here. | Confirm production deploys only from `main`. |
-| 155 | Build integrity | NV | Who can deploy Vercel/Supabase is not in repo. | Check org membership and branch protection. |
-| 156 | Security patch management | M | No written SLA. | One-line policy: critical patches within a set window. |
-| 157 | Penetration testing | P | `SECURITY-REPORT.md` (2026-09-18) is partly stale (`docs/docs-reconciliation-2026-10-14.md`). | Re-test after Critical/High closes. |
-
-### 3.14 Incident response
-
-| No. | Control | Status | Evidence | Gap / smallest close |
-|---:|---|---|---|---|
-| 158 | Incident response plan | M | No IR doc. | Add `INCIDENT_RESPONSE.md` (this PR, short). |
-| 159 | Credential compromise procedure | M | Rotation mentioned in old checklist only. | Same IR doc: rotate keys, revoke sessions. |
-| 160 | Account takeover procedure | M | None. | Same IR doc. |
-| 161 | Data breach procedure | M | None. | Same IR doc. |
-| 162 | Database compromise procedure | M | None. | Same IR doc. |
-| 163 | DDoS response procedure | M | None. | Same IR doc: Vercel/Supabase status + pause signups. |
-| 164 | Vulnerability response procedure | M | None. | Same IR doc. |
-| 165 | Recovery procedure | M | Matching rollback only. | Point IR doc at backup restore. |
-| 166 | Incident evidence preservation | M | None. | Same IR doc: export logs before rotation. |
-| 167 | Post-incident review | M | None. | Same IR doc. |
-
----
-
-## 4. NEEDS VERIFICATION — exact checks
-
-Do these read-only. Do not paste secret values into tickets.
-
-### 4.1 Supabase Auth (dashboard → Authentication)
-
-1. Confirm email enabled.  
-2. Minimum password length and leaked-password protection (HaveIBeenPwned).  
-3. CAPTCHA / Turnstile **enforced** (not only rendered in the UI).  
-4. Rate limits: sign-in, OTP, password reset, token refresh.  
-5. JWT expiry, refresh rotation, reuse interval.  
-6. Session inactivity timeout and time-box.  
-7. Secure password change / reauthentication.  
-8. MFA/TOTP available and whether any admin has enrolled.  
-9. Redirect allow-list: `https://minglemate.vercel.app/**` and `/reset-password` only.  
-10. Site URL is production, not localhost.  
-11. Password-change session revocation.
-
-### 4.2 Database / RLS (SQL editor, read-only)
-
-Run `supabase/sql/audit_rls.sql` and `supabase/sql/inspect_state.sql`. Record:
-
-- `relrowsecurity` for `users`, `messages`, `matches`, `photos`, `campuses`, `notifications`, `reports`, `token_purchases`, `gift_transactions`, `payments`.  
-- Policies on `users` SELECT/UPDATE and `messages` SELECT.  
-- Column grants: `phone`, `email`, `bio`, `campus_id` UPDATE.  
-- `get_match_contact` absent or revoked.  
-- `my_payment_status` present or absent.  
-- Whether `20261206120000`, `20261206130000`, `20261230120000`, `20261231120000` effects are live.
-
-### 4.3 Storage
-
-- `user-photos` public flag, file size limit, allowed MIME types.  
-- Policies: authorized read, owner insert/update/delete.
-
-### 4.4 Edge Functions and secrets (names only)
-
-- Deployed functions list, including whether `intasend-webhook` is still ACTIVE.  
-- `verify_jwt` flags.  
-- Secret **names**: `MPESA_*`, `INTASEND_*`, `ONESIGNAL_*`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_FUNCTION_URL`.  
-- Confirm `MPESA_CALLBACK_URL` points at `payment-callback`.
-
-### 4.5 Platform
-
-- Supabase plan backups, PITR, retention, restore test date.  
-- DB SSL and network restrictions.  
-- Log retention and who can read logs.  
-- Vercel env: only public `VITE_*` keys.  
-- Vercel firewall / deployment protection.  
-- GitHub branch protection and who can deploy.
-
-### 4.6 Frontend live
-
-- Confirm production bundle contains no service-role key (already absent from `src/`).  
-- Confirm Turnstile site key is set so the widget actually renders.
-
----
-
-## 5. Prioritized backlog (smallest change)
-
-Existing mechanisms that already suffice are marked **KEEP**.
-
-### Critical
-
-| ID | Gap | Smallest close | Fastify? |
-|---|---|---|---|
-| C1 | Legacy `intasend-webhook` can unlock without provider verification | Disable or replace that one function with the same ticket/amount checks `payment-callback` already uses. Work is already in flight elsewhere. | No. Keep Edge Functions. |
-| C2 | Production RLS on `users` / `messages` not proven in this pass | Read-only catalog check; if RLS is off, enable it and apply the policies already written. | No. |
-| C3 | User-authored `bio` / `profile_prompts` visible to matched users | Remove those columns from `profiles_public` and partner UI reads. | No. |
-| C4 | WP2 payment reliability / `my_payment_status` may be unapplied | Apply the existing production SQL if the catalog check shows it missing. | No. |
-| C5 | Admin accounts have no MFA | Enable Supabase TOTP; require `aal2` in `is_admin()`. | No. |
-
-### High
-
-| ID | Gap | Smallest close | Fastify? |
-|---|---|---|---|
-| H1 | Client can set `campus_id` | Trigger from verified auth email domain; revoke client UPDATE of `campus_id`. | No. |
-| H2 | Photo limits are client-only | Set bucket 5 MB + `image/jpeg`. | No. |
-| H3 | No admin suspend path | One `is_admin()` RPC + audit row. | No. |
-| H4 | Production Auth hardening unknown | Dashboard checks in §4.1. | No. |
-| H5 | Backups not proven | Turn on provider backups; one restore test. | No. |
-| H6 | Historical secrets / no secret scan | Rotate if still valid; enable GitHub secret scanning. | No. |
-| H7 | `send-notification` trusts caller message text | Fixed notification copy. | No. |
-| H8 | Service-role absence in the built bundle untested | CI grep of `dist/`. | No. |
-
-### Medium
-
-| ID | Gap | Smallest close |
-|---|---|---|
-| M1 | CORS fallback origin | Reject unknown Origin. |
-| M2 | Edge 500 / upload errors leak internals | Generic messages. |
-| M3 | Terms acceptance not stored | Column + signup trigger. |
-| M4 | Message rate trigger may be absent on production | Apply existing chain trigger if missing. |
-| M5 | RLS scripts not in CI | Run on staging; add when stack exists. |
-| M6 | CSP `unsafe-inline` | Leave until inline scripts can go; not a rewrite. |
-| M7 | `residence_type` on public projection | Drop from `profiles_public` if unused on cards. |
-| M8 | No IR / retention docs | Docs only. |
-
-### Low
-
-| ID | Gap | Smallest close |
-|---|---|---|
-| L1 | No session list UI | Global sign-out in Settings. |
-| L2 | Unused deployed functions | Delete after inventory. |
-| L3 | Dependabot config missing | Re-add yaml. |
-| L4 | EXIF strip untested | One unit test. |
-| L5 | SAST/DAST/fuzz/pentest | After Critical/High. |
-
-**KEEP (already sufficient if live state matches repo):** HTTPS/HSTS, lockfile CI, bot-only chat inserts, contact column revokes, `get_unlocked_contacts` consent+block checks, payment server prices, payment intent client revoke, photo signed URLs, account deletion function shape, admin RPC `is_admin()` checks, React output escaping, PostHog/Sentry privacy defaults.
-
----
-
-## 6. Acceptance-criteria mapping
-
-| Requirement | Implementation evidence | Test evidence |
-|---|---|---|
-| Authentication | Supabase Auth + AuthGuard | Mock OTP tests only. Live unauthorized rejection **NV**. |
-| Authorization | RLS + RPCs | Users-update tests in CI. Cross-user matrix **not** in CI. |
-| RLS | Production SQL + chain | `verify-rls-closure.mjs` exists, not in CI. Live catalog **NV**. |
-| Messaging privacy | Bot-only insert policy | No CI test of `is_bot = true`. |
-| File security | Client checks + storage policies | Production SQL notes rolled-back photo tests (2026-11-13). Not in CI. |
-| Payment security | `payment-callback` ticket + amount | `test:wp2-payments` in CI. IntaSend **not** in repo. |
-| Rate limiting | Payment 5/hour | No 429 integration test in CI. |
-| Secrets | `.gitignore`, no service role in `src/` | No bundle scan. |
-| Session security | Supabase session + signOut | Dashboard **NV**. |
-| Audit trails | `admin_audit_log` | No automated test. |
-| Backup security | Workflow disabled | Restore **not** tested. |
-| Incident response | Missing | No exercise. |
-
----
-
-## 7. What this audit did not do
-
-- No production SQL, dashboard, or secret reads.  
-- No application code changes.  
-- Admin panel work on other branches was not reviewed beyond `main`.  
-- `SECURITY-REPORT.md`, `GATES.md`, and `ADMIN-PANEL-REMEDIATION.md` were treated as historical; current code and production SQL were preferred when they disagreed.
+## Counts — after open PRs #56, #57, #58 and the listed owner actions
+
+| Status | Count |
+|---|---:|
+| IMPLEMENTED | 2 |
+| PARTIAL | 120 |
+| MISSING | 25 |
+| NOT APPLICABLE | 4 |
+| NEEDS VERIFICATION | 16 |
+| **Total** | **167** |
+
+The projected column does not mark a control IMPLEMENTED just because a PR or dashboard click is planned. Remaining tests, residual gaps, and unverified production checks keep most closed items at PARTIAL.
+
+## Priority key
+
+- **DO NOW:** payment, admin takeover, photo/profile exposure, or recovery risk even with a handful of users.
+- **BEFORE GROWTH/LAUNCH:** real gap, acceptable for a tiny private user set if DO NOW items are closed.
+- **SKIP FOR NOW:** low value until more users, abuse, or a public launch.
+
+## Full 167-row table
+
+Status is **live today**. Closer is the PR or owner action that changes it. Projected status is in the last column.
+
+| No. | Control | Status | Closer | Priority | Why this priority | Projected | Evidence |
+|---:|---|---|---|---|---|---|---|
+| 1 | Authentication | PARTIAL | Owner: confirm Auth email confirmation and providers | BEFORE GROWTH/LAUNCH | Login works; live Auth settings are not visible in code. | PARTIAL | src/pages/Login.jsx, Signup.jsx, AuthGuard.jsx; scripts/test-otp-flow.mjs |
+| 2 | Password security | NEEDS VERIFICATION | Owner: leaked-password protection and password policy | DO NOW | Hashing is Supabase; leaked-password protection is still an owner dashboard action. | PARTIAL | No app password store. Dashboard setting not in repo. |
+| 3 | Email verification | PARTIAL | Owner: confirm Confirm email is on | BEFORE GROWTH/LAUNCH | AuthGuard blocks unconfirmed users; production Auth flag is unverified. | PARTIAL | src/components/AuthGuard.jsx |
+| 4 | Password reset security | PARTIAL | Owner: confirm reset TTL and redirect allow-list | BEFORE GROWTH/LAUNCH | Reset uses Supabase email links; token lifetime is a dashboard setting. | PARTIAL | src/pages/ForgotPassword.jsx, ResetPassword.jsx |
+| 5 | MFA | PARTIAL | Owner: enable TOTP and enrol the admin | DO NOW | Phase 1 requires aal2 for admin RPCs and the UI can enrol, but TOTP enablement and enrolment are still owner actions. | PARTIAL | src/pages/Admin.jsx; 20261231200000_production_admin_phase1_rbac.sql; test:admin-phase1 |
+| 6 | Brute-force protection | PARTIAL | Owner: Turnstile site key and CAPTCHA enforcement | DO NOW | The widget exists, but protection is off unless the site key and Auth CAPTCHA are configured. | PARTIAL | src/components/Turnstile.jsx |
+| 7 | Account enumeration protection | PARTIAL | None required now | SKIP FOR NOW | Client screens already show generic errors; live GoTrue wording is unverified. | PARTIAL | Login.jsx, Signup.jsx, ForgotPassword.jsx, VerifyCode.jsx |
+| 8 | Account takeover protection | MISSING | No PR | BEFORE GROWTH/LAUNCH | No new-device detection; acceptable only while the user count stays tiny. | MISSING | No detection code on main. |
+| 9 | Reauthentication | MISSING | No PR | BEFORE GROWTH/LAUNCH | No fresh-login gate before sensitive changes. | MISSING | No reauth UI; local secure_password_change is false. |
+| 10 | Account recovery security | PARTIAL | Owner: MFA enrolment | DO NOW | Recovery is email-only until admin MFA is enrolled. | PARTIAL | ResetPassword.jsx |
+| 11 | RBAC | PARTIAL | Already live: PR #47 | BEFORE GROWTH/LAUNCH | Roles exist and are tested; only one operator is needed now. | PARTIAL | admin_users.role; test:admin-phase1 |
+| 12 | Permission-based authorization | PARTIAL | Already live: PR #47 | BEFORE GROWTH/LAUNCH | Admin RPCs check permissions at aal2; user paths still rely on RLS. | PARTIAL | admin_has_permission; test:admin-phase1 |
+| 13 | Object-level authorization | PARTIAL | PR #58 then apply #55 SQL | DO NOW | Phase 0 narrowed photo reads, but #55 profile-row lockdown is not live. | PARTIAL | Phase 0 photos_select_authorized; #55 SQL STATUS NOT APPLIED |
+| 14 | Ownership verification | PARTIAL | None required now | BEFORE GROWTH/LAUNCH | Own-row updates and photo folder checks exist; live grants still need a catalog check. | PARTIAL | users update grants; storage owner policies |
+| 15 | Message authorization | PARTIAL | Already live: PR #46 | BEFORE GROWTH/LAUNCH | Bot-only insert trigger is live; SELECT policy is still not restated in production SQL. | PARTIAL | enforce_bot_only_messages; test:admin-phase0 |
+| 16 | Profile access control | PARTIAL | PR #58 / #55 SQL | DO NOW | Phase 0b hid bio from other users. #55 frontend is on main, but its SQL is not live, and #55 would show bio to connected users. | PARTIAL | 20261231190000 phase 0b live; 20261231260000 NOT APPLIED |
+| 17 | Administrative authorization | PARTIAL | Owner: MFA enrolment | DO NOW | Admin RPCs are permission-gated, but aal2 is not useful until TOTP is enabled and enrolled. | PARTIAL | Admin.jsx MFA gate; phase 1 SQL |
+| 18 | Privilege escalation prevention | PARTIAL | Already live: PR #46 and #47 | BEFORE GROWTH/LAUNCH | Legacy admin functions are revoked and roles are assigned server-side. | PARTIAL | phase 0 revoke of admin_update_user_status; phase 1 roles |
+| 19 | Deny-by-default | PARTIAL | PR #58 / #55 SQL | DO NOW | Several tables are locked, but signed-in users can still read granted columns of every active profile until #55 SQL applies. | PARTIAL | phase 0b policy still allows active-profile reads |
+| 20 | Administrative action restrictions | PARTIAL | Already live: PR #51 | BEFORE GROWTH/LAUNCH | Suspend, restrict, and reactivate exist and are tested. | PARTIAL | admin_sanction_user; test:admin-phase2 |
+| 21 | Session management | PARTIAL | Owner: confirm session settings | BEFORE GROWTH/LAUNCH | Supabase Auth is the session authority; dashboard timeouts are unverified. | PARTIAL | supabase-js session; AuthGuard getUser |
+| 22 | Session expiration | NEEDS VERIFICATION | Owner: check JWT expiry and inactivity timeout | BEFORE GROWTH/LAUNCH | Timeouts are dashboard settings, not code. | NEEDS VERIFICATION | supabase/config.toml is local only |
+| 23 | Session revocation | PARTIAL | PR #57 | BEFORE GROWTH/LAUNCH | Logout signs out the current session; global sign-out is only on the open PR. | PARTIAL | Settings.jsx signOut; PR #57 adds scope global |
+| 24 | Logout invalidation | PARTIAL | PR #57 | SKIP FOR NOW | Current-session logout exists; global revoke is a small later improvement. | PARTIAL | Home.jsx and Settings.jsx |
+| 25 | Device/session management | MISSING | PR #57 | SKIP FOR NOW | No session list; global sign-out on #57 is enough for a handful of users. | PARTIAL | No session list UI on main |
+| 26 | Secure cookies | PARTIAL | None required now | SKIP FOR NOW | SPA stores the session in JS; CSP still allows unsafe-inline. | PARTIAL | supabase-js default storage |
+| 27 | Access-token lifecycle | NEEDS VERIFICATION | Owner: check JWT expiry | BEFORE GROWTH/LAUNCH | Expiry is a dashboard setting. | NEEDS VERIFICATION | config.toml jwt_expiry is local |
+| 28 | Refresh-token rotation | NEEDS VERIFICATION | Owner: confirm rotation is on | BEFORE GROWTH/LAUNCH | Rotation is a dashboard setting. | NEEDS VERIFICATION | config.toml local default only |
+| 29 | Token revocation | PARTIAL | Owner: MFA and session settings | BEFORE GROWTH/LAUNCH | Logout and deletion revoke sessions; access JWTs last until expiry. | PARTIAL | signOut; request-account-deletion |
+| 30 | Token reuse detection | NEEDS VERIFICATION | Owner: confirm reuse interval | BEFORE GROWTH/LAUNCH | Reuse detection is a dashboard setting. | NEEDS VERIFICATION | config.toml local only |
+| 31 | Token verification | PARTIAL | None required now | BEFORE GROWTH/LAUNCH | Edge Functions call auth.getUser; no Fastify verifier exists or is needed yet. | PARTIAL | initiate-payment, send-notification, request-account-deletion |
+| 32 | Password-change invalidation | NEEDS VERIFICATION | Owner: confirm session revoke on password change | BEFORE GROWTH/LAUNCH | Reset signs out locally; other-session revoke is an Auth setting. | NEEDS VERIFICATION | ResetPassword.jsx |
+| 33 | HTTPS/TLS | IMPLEMENTED | None | SKIP FOR NOW | Live site already serves HTTPS and HSTS. | IMPLEMENTED | vercel.json and live response headers |
+| 34 | Rate limiting | PARTIAL | PR #56 | DO NOW | Payment throttle exists; production message rate limit is still absent until #56 SQL is applied. | PARTIAL | initiate-payment 5/hour; PR #56 notes live messages have no rate trigger |
+| 35 | CORS | PARTIAL | PR #57 | BEFORE GROWTH/LAUNCH | Allow-list exists, but unknown Origin still gets a fallback header until #57. | PARTIAL | initiate-payment corsFor on main |
+| 36 | CSRF protection | NOT APPLICABLE | None | SKIP FOR NOW | Browser calls use bearer tokens, not cookie sessions. | NOT APPLICABLE | supabase-js Authorization header |
+| 37 | XSS protection | PARTIAL | None required now | SKIP FOR NOW | React escapes text; CSP unsafe-inline remains. | PARTIAL | No dangerouslySetInnerHTML |
+| 38 | SQL injection protection | PARTIAL | None required now | SKIP FOR NOW | Client uses supabase-js parameters. | PARTIAL | RPCs and supabase-js |
+| 39 | NoSQL injection protection | NOT APPLICABLE | None | SKIP FOR NOW | No NoSQL store. | NOT APPLICABLE | Repo has no NoSQL client |
+| 40 | Input validation | PARTIAL | PR #56 and #57 | BEFORE GROWTH/LAUNCH | Some server checks exist; campus and notification validation land in open PRs. | PARTIAL | payment phone checks; bio rules |
+| 41 | Output validation | PARTIAL | PR #58 / #55 SQL | DO NOW | Contact columns stay withheld; profile field scope is not the #55 rule until that SQL applies. | PARTIAL | phase 0b column revokes; #55 get_profile_for_viewer not live |
+| 42 | Security headers | PARTIAL | None required now | SKIP FOR NOW | Live CSP and HSTS exist; unsafe-inline remains. | PARTIAL | vercel.json |
+| 43 | Error handling | PARTIAL | PR #57 | BEFORE GROWTH/LAUNCH | Auth screens are generic; some Edge and upload errors still leak internals on main. | PARTIAL | send-notification returns error.message on main |
+| 44 | HTTP method restrictions | PARTIAL | None required now | SKIP FOR NOW | Deletion rejects non-POST; other functions rely on platform defaults. | PARTIAL | request-account-deletion |
+| 45 | Request-size limits | NEEDS VERIFICATION | Owner: check platform body limits | SKIP FOR NOW | Platform limits are not in the repo. | NEEDS VERIFICATION | No app-level body cap |
+| 46 | Pagination limits | PARTIAL | Already live: PR #52 and #53 | SKIP FOR NOW | Admin lists are paged; chat uses query limits. | PARTIAL | admin payment and user lists |
+| 47 | SSRF protection | PARTIAL | None required now | SKIP FOR NOW | Functions call known provider hosts only. | PARTIAL | Daraja, IntaSend, OneSignal URLs |
+| 48 | WAF | NEEDS VERIFICATION | Owner: check Vercel firewall | SKIP FOR NOW | WAF state is not in the repo. | NEEDS VERIFICATION | No WAF config in vercel.json |
+| 49 | DDoS protection | PARTIAL | Owner: CAPTCHA | BEFORE GROWTH/LAUNCH | Platform DDoS exists; Auth CAPTCHA is still an owner action. | PARTIAL | Vercel/Supabase platform |
+| 50 | API version security | MISSING | PR #57 inventory only | SKIP FOR NOW | Unused functions are listed on #57 but not deleted. | PARTIAL | PR #57 UNUSED_FUNCTIONS.md |
+| 51 | Upload authentication | PARTIAL | None required now | BEFORE GROWTH/LAUNCH | Uploads use the user session and owner-folder policies. | PARTIAL | Photos.jsx; storage insert policy |
+| 52 | Upload authorization | PARTIAL | Already live: PR #46 | BEFORE GROWTH/LAUNCH | Photo reads are no longer open to every signed-in user. | PARTIAL | photos_select_authorized; test:admin-phase0 |
+| 53 | File-size restrictions | PARTIAL | PR #56 | DO NOW | Client caps at 5 MB; bucket limit is not live until #56 SQL. | PARTIAL | Photos.jsx; PR #56 SQL |
+| 54 | File-type validation | PARTIAL | PR #56 | DO NOW | Client checks type; bucket MIME allow-list is not live until #56. | PARTIAL | Photos.jsx magic-byte checks |
+| 55 | Magic-byte validation | PARTIAL | PR #56 | BEFORE GROWTH/LAUNCH | Client sniff can be skipped; bucket MIME is the server close. | PARTIAL | Photos.jsx sniffMagic |
+| 56 | Filename randomization | PARTIAL | None required now | SKIP FOR NOW | Owner folder is the authorization boundary. | PARTIAL | PhotoUpload path userId/slot.jpg |
+| 57 | Malware scanning | MISSING | No PR | SKIP FOR NOW | Profile images are re-encoded; scanning is not needed at this size. | MISSING | No scanner |
+| 58 | Image processing security | PARTIAL | None required now | SKIP FOR NOW | Client resize to 1200px is enough for now. | PARTIAL | src/utils/imageResize.js |
+| 59 | Private storage | PARTIAL | Owner: confirm bucket is private | DO NOW | Code expects a private bucket; live bucket flag is not re-checked here. | PARTIAL | photoUrls.js; phase 0 photo policies |
+| 60 | Signed URLs | PARTIAL | None required now | SKIP FOR NOW | One-hour signed URLs are in use. | PARTIAL | src/lib/photoUrls.js |
+| 61 | File access authorization | PARTIAL | PR #58 / #55 SQL | DO NOW | Phase 0 and phase 5 photo rules are live; #55 facial/full-body split is not. | PARTIAL | can_view_user_photos; #55 SQL not applied |
+| 62 | File deletion authorization | PARTIAL | None required now | BEFORE GROWTH/LAUNCH | Owner delete policy and account-deletion storage cleanup exist. | PARTIAL | storage owner delete; storage-cleanup.ts |
+| 63 | Metadata protection | PARTIAL | PR #57 | SKIP FOR NOW | JPEG re-encode likely drops EXIF; the proving test is only on #57. | PARTIAL | imageResize.js; PR #57 test-exif-strip |
+| 64 | Upload abuse protection | MISSING | No PR | SKIP FOR NOW | Two photo slots limit volume for a handful of users. | MISSING | No upload quota |
+| 65 | Data minimization | PARTIAL | None required now | SKIP FOR NOW | Current fields match the product; no new PII is needed. | PARTIAL | Profile and onboarding fields |
+| 66 | Data classification | PARTIAL | PR #50 docs | SKIP FOR NOW | Classification doc exists on the audit branch, not as an enforced control. | PARTIAL | docs/security/DATA_CLASSIFICATION.md on PR #50 |
+| 67 | Profile privacy | PARTIAL | PR #58 / #55 SQL | DO NOW | Phase 0b hid free text; #55 would narrow Discover to first name, age, and face, but that SQL is not live. | PARTIAL | phase 0b live; #55 not applied |
+| 68 | Private messaging protection | PARTIAL | Already live: PR #46 and #49 | BEFORE GROWTH/LAUNCH | Chat is bot-only and phase 0b hid bio. #55 would show bio to connected users after SQL apply. | PARTIAL | bot-only trigger; phase 0b bio revoke |
+| 69 | Personal information protection | PARTIAL | None required now | DO NOW | Contact reveal RPC exists; confirm live grants still withhold phone and email. | PARTIAL | get_unlocked_contacts |
+| 70 | Location privacy | PARTIAL | PR #58 / #55 SQL | BEFORE GROWTH/LAUNCH | No GPS. residence_type stays on the live public projection until #55 SQL. | PARTIAL | phase 0b profiles_public includes residence_type |
+| 71 | Data retention | PARTIAL | Owner: confirm periods in DATA_RETENTION.md | BEFORE GROWTH/LAUNCH | Deletion behaviour is coded; no age-based purge exists. | PARTIAL | DATA_RETENTION.md; account deletion SQL |
+| 72 | Account deletion | PARTIAL | Owner: confirm deletion SQL and function are live | DO NOW | Code and tests exist; live apply was previously unverified and backups were not proven. | PARTIAL | request-account-deletion; ACCOUNT_DELETION_OUTSTANDING_VERIFICATION.md |
+| 73 | Data export protection | MISSING | No PR | SKIP FOR NOW | No export feature; a handful of users can be handled manually if asked. | MISSING | No export RPC |
+| 74 | Consent management | PARTIAL | PR #57 | BEFORE GROWTH/LAUNCH | Signup checkbox is not stored on main; #57 stores terms acceptance for email signup only. | PARTIAL | Signup.jsx checkbox; PR #57 terms columns |
+| 75 | Data access restrictions | PARTIAL | Already live: PR #47 | BEFORE GROWTH/LAUNCH | Sensitive admin reads need permission, reason, and audit. | PARTIAL | admin_user_detail; admin_write_audit |
+| 76 | Privacy-preserving notifications | PARTIAL | PR #56 | DO NOW | Main still sends caller-supplied push text. | PARTIAL | send-notification/index.ts on main |
+| 77 | Privacy-safe analytics | PARTIAL | None required now | SKIP FOR NOW | PostHog session recording is off; Sentry drops PII. | PARTIAL | src/lib/analytics.js, sentry.js |
+| 78 | Database access control | NEEDS VERIFICATION | Owner: confirm DB password holders and network rules | DO NOW | Direct DB access is not visible in code. | NEEDS VERIFICATION | No production DB URL in repo |
+| 79 | Least-privilege database accounts | PARTIAL | None required now | BEFORE GROWTH/LAUNCH | Browser uses anon key; functions use service role. | PARTIAL | src/supabaseClient.js |
+| 80 | Supabase RLS | PARTIAL | Owner: catalog check | DO NOW | Many tables have RLS in SQL, but users/messages RLS enablement is still not proven from this pass. | PARTIAL | audit_rls.sql; phase SQL does not re-enable users RLS |
+| 81 | RLS policy testing | PARTIAL | PR #57 | BEFORE GROWTH/LAUNCH | Phase tests run in CI; the broader RLS audit script is only on #57. | PARTIAL | main CI admin and visibility tests |
+| 82 | Service-role protection | PARTIAL | No PR for bundle scan | DO NOW | src/ has no service-role string; the built bundle is still unscanned. | PARTIAL | grep of src; no CI bundle check |
+| 83 | Database encryption at rest | NEEDS VERIFICATION | Owner: confirm Supabase encryption | SKIP FOR NOW | Platform default; not visible in code. | NEEDS VERIFICATION | No repo evidence |
+| 84 | Database encryption in transit | NEEDS VERIFICATION | Owner: confirm SSL enforcement | BEFORE GROWTH/LAUNCH | App uses HTTPS; direct DB SSL is unverified. | NEEDS VERIFICATION | Supabase HTTPS client |
+| 85 | Network segmentation | NEEDS VERIFICATION | Owner: check DB network restrictions | BEFORE GROWTH/LAUNCH | Network rules are dashboard settings. | NEEDS VERIFICATION | config.toml local allow-all |
+| 86 | Firewall rules | NEEDS VERIFICATION | Owner: check DB network restrictions | BEFORE GROWTH/LAUNCH | Same dashboard check as network segmentation. | NEEDS VERIFICATION | No production firewall file |
+| 87 | Administrative interface protection | PARTIAL | Owner: MFA enrolment | DO NOW | /admin is permission-gated; MFA enrolment is still pending. | PARTIAL | Admin.jsx |
+| 88 | Environment separation | PARTIAL | Owner: confirm Vercel env points at production | BEFORE GROWTH/LAUNCH | Staging and production refs are documented; live env mapping is unverified. | PARTIAL | docs name both project refs |
+| 89 | Infrastructure patching | PARTIAL | PR #57 | SKIP FOR NOW | CI uses a lockfile; Dependabot config is only on #57. | PARTIAL | package-lock.json; no dependabot.yml on main |
+| 90 | Secrets management | PARTIAL | Owner: confirm Edge secret names | DO NOW | Secrets belong in Edge/Vercel env; IntaSend secrets are still an owner action. | PARTIAL | functions read Deno.env |
+| 91 | API-key protection | PARTIAL | Owner: rotate burned anon key | DO NOW | Frontend uses the anon key; historical anon key rotation is still pending. | PARTIAL | src/supabaseClient.js |
+| 92 | Secret rotation | MISSING | Owner: rotate burned anon key | DO NOW | Rotation of the historical anon key is still an owner action. | PARTIAL | SECURITY-REPORT.md history note |
+| 93 | Encryption-key management | NEEDS VERIFICATION | Owner: confirm JWT key access | BEFORE GROWTH/LAUNCH | JWT keys are Supabase-managed. | NEEDS VERIFICATION | No key file in repo |
+| 94 | Encryption-key rotation | MISSING | No PR | SKIP FOR NOW | No rotation runbook beyond incident response docs. | MISSING | INCIDENT_RESPONSE.md on PR #50 |
+| 95 | Sensitive-data encryption | MISSING | No PR | SKIP FOR NOW | Contacts rely on grants and RLS, which is enough at this size. | MISSING | column revokes |
+| 96 | Password hashing | PARTIAL | Owner: password policy | BEFORE GROWTH/LAUNCH | Supabase hashes passwords; policy strength is unverified. | PARTIAL | Auth only |
+| 97 | Secure random generation | PARTIAL | None required now | SKIP FOR NOW | Payment callback keys use crypto.randomUUID. | PARTIAL | initiate-payment |
+| 98 | Secret leakage prevention | PARTIAL | Owner: GitHub secret scanning | DO NOW | .env is ignored; secret scanning is still an owner action. | PARTIAL |  .gitignore |
+| 99 | Subscription security | NOT APPLICABLE | None | SKIP FOR NOW | No subscription product. | NOT APPLICABLE | Connect is one-shot |
+| 100 | Payment verification | PARTIAL | Owner: IntaSend secrets; confirm WP2 SQL | DO NOW | M-Pesa ticket checks exist; IntaSend webhook is in repo and live per owner, but secrets are pending. WP2 headers still say not applied. | PARTIAL | payment-callback; intasend-webhook; test:admin-phase0 |
+| 101 | Payment callback security | PARTIAL | Owner: IntaSend secrets | DO NOW | Daraja uses a per-intent ticket; IntaSend needs the challenge and secret key set. | PARTIAL | payment-callback ck; intasend challengeAccepted |
+| 102 | Transaction integrity | PARTIAL | Owner: confirm WP2 constraints live | DO NOW | Unique receipt and conditional consume exist in code; WP2 apply is not proven by file headers. | PARTIAL | payment_intents unique txn; WP2 SQL STATUS NOT APPLIED |
+| 103 | Idempotency | PARTIAL | Already live: PR #46 for IntaSend events | BEFORE GROWTH/LAUNCH | M-Pesa repeats are tested; IntaSend idempotency is in the phase 0 webhook. | PARTIAL | test:wp2-payments; intasend_webhook_events |
+| 104 | Stage-purchase authorization | PARTIAL | Owner: confirm unlock RPCs live | DO NOW | Unlock RPCs exist; React is not the authority. | PARTIAL | complete_connect_unlock |
+| 105 | Pair-bound purchase protection | PARTIAL | None required now | BEFORE GROWTH/LAUNCH | Connect requires pairing. | PARTIAL | initiate-payment users_are_paired |
+| 106 | Coin-system protection | NOT APPLICABLE | None | SKIP FOR NOW | No coin balance UI. | NOT APPLICABLE | No coin client |
+| 107 | Gift transaction protection | PARTIAL | Already live: PR #46 | BEFORE GROWTH/LAUNCH | Client gift inserts are revoked. | PARTIAL | phase 0 gift grant revoke |
+| 108 | Business-rule enforcement | PARTIAL | None required now | BEFORE GROWTH/LAUNCH | Prices are server constants. | PARTIAL | initiate-payment PRICES |
+| 109 | Admin transaction auditing | PARTIAL | Already live: PR #53 | BEFORE GROWTH/LAUNCH | Admin payment lists and reconcile exist and are tested. | PARTIAL | admin_reconcile_payment; test:admin-phase4 |
+| 110 | Fraud detection | MISSING | No PR | SKIP FOR NOW | Purchase lock and review flags are enough for a handful of users. | MISSING | refund_review_required |
+| 111 | User blocking | PARTIAL | None required now | BEFORE GROWTH/LAUNCH | Blocks stop messages and contact reveal. | PARTIAL | user_blocks; get_unlocked_contacts |
+| 112 | User reporting | PARTIAL | Already live: PR #46 and #51 | BEFORE GROWTH/LAUNCH | Paired users can report; moderators have a queue. | PARTIAL | reports_insert_after_contact; admin_reports_queue |
+| 113 | Moderation controls | PARTIAL | Already live: PR #51 and #54 | BEFORE GROWTH/LAUNCH | Queue, sanctions, and photo hide exist. | PARTIAL | admin_sanction_user; admin_hide_reported_content |
+| 114 | Spam prevention | PARTIAL | PR #56 | DO NOW | Bot-only chat is live; message rate limit is not. | PARTIAL | TYPED_CHAT_ENABLED false; PR #56 |
+| 115 | Harassment prevention | PARTIAL | Already live: PR #51 | SKIP FOR NOW | Block, report, and sanction cover a small user base. | PARTIAL | user_blocks; sanctions |
+| 116 | Fake-account detection | PARTIAL | PR #56 | DO NOW | Email confirmation exists; campus_id is still client-writable on main. | PARTIAL | ProfileSetup.jsx writes campus_id |
+| 117 | Account suspension | PARTIAL | Already live: PR #51 | BEFORE GROWTH/LAUNCH | Suspended users are excluded from Discover and matching. | PARTIAL | discover_candidates; user_is_restricted |
+| 118 | Ban evasion controls | MISSING | No PR | SKIP FOR NOW | Not needed until repeat abuse appears. | MISSING | No device reuse check |
+| 119 | Moderator permissions | PARTIAL | Already live: PR #47 | SKIP FOR NOW | Moderator role exists even if only the owner operates today. | PARTIAL | role moderator |
+| 120 | Moderation audit trail | PARTIAL | Already live: PR #47 and #51 | BEFORE GROWTH/LAUNCH | Admin actions write append-only audit rows. | PARTIAL | admin_audit_log immutable |
+| 121 | Structured logging | MISSING | No PR | SKIP FOR NOW | console.error is enough until traffic grows. | MISSING | Edge Function logs |
+| 122 | Authentication logging | NEEDS VERIFICATION | Owner: confirm Auth log access | BEFORE GROWTH/LAUNCH | Auth logs are a dashboard feature. | NEEDS VERIFICATION | No app auth log table |
+| 123 | Authorization logging | PARTIAL | Already live: PR #47 | SKIP FOR NOW | Denied admin attempts can be recorded; user RLS denials are not app-logged. | PARTIAL | admin_denied_audit |
+| 124 | Admin audit trails | PARTIAL | Already live: PR #47 | BEFORE GROWTH/LAUNCH | Audit log is append-only and listable by super admin. | PARTIAL | admin_audit_list; test:admin-phase1 |
+| 125 | Account-change auditing | MISSING | No PR | SKIP FOR NOW | Auth emails and dashboard logs are enough for now. | MISSING | No app account-change table |
+| 126 | Session monitoring | MISSING | No PR | SKIP FOR NOW | Not needed at this user count. | MISSING | No session monitor |
+| 127 | Payment auditing | PARTIAL | Already live: PR #53 | BEFORE GROWTH/LAUNCH | Receipts, review queue, and reconcile are in the admin panel. | PARTIAL | admin_payment_review_list |
+| 128 | Upload monitoring | MISSING | No PR | SKIP FOR NOW | No upload abuse signal yet. | MISSING | No upload audit |
+| 129 | Rate-limit monitoring | MISSING | No PR | SKIP FOR NOW | No traffic volume to monitor yet. | MISSING | No 429 dashboard |
+| 130 | Security alerts | MISSING | No PR | BEFORE GROWTH/LAUNCH | No pager; owner checks logs manually. | MISSING | system_alerts exist but no paging |
+| 131 | Log protection | NEEDS VERIFICATION | Owner: confirm who can read logs | BEFORE GROWTH/LAUNCH | Log access is a dashboard permission. | NEEDS VERIFICATION | No repo evidence |
+| 132 | Sensitive-data redaction | PARTIAL | None required now | SKIP FOR NOW | Sentry drops PII; payment logs use intent ids. | PARTIAL | sentry.js beforeSend |
+| 133 | Request correlation | MISSING | No PR | SKIP FOR NOW | No request IDs; not needed without a separate API. | MISSING | No request id |
+| 134 | Log retention | NEEDS VERIFICATION | Owner: check provider log retention | SKIP FOR NOW | Retention is a provider setting. | NEEDS VERIFICATION | DATA_RETENTION.md notes unverified windows |
+| 135 | Automated backups | NEEDS VERIFICATION | Owner: backups confirmation | DO NOW | Repo workflow is disabled; owner confirmation of provider backups is still pending. | PARTIAL | weekly-db-backup.yml disabled |
+| 136 | Backup encryption | NEEDS VERIFICATION | Owner: backups confirmation | DO NOW | Encryption depends on the backup store the owner confirms. | PARTIAL | No backup artifact in repo |
+| 137 | Backup access control | NEEDS VERIFICATION | Owner: backups confirmation | DO NOW | Who can download backups is not in code. | PARTIAL | No backup ACL in repo |
+| 138 | Backup isolation | MISSING | Owner: backups confirmation | BEFORE GROWTH/LAUNCH | No isolated copy is documented. | MISSING | BACKUP_PREFLIGHT_REPORT.md |
+| 139 | Backup retention | MISSING | Owner: backups confirmation | BEFORE GROWTH/LAUNCH | No confirmed retention period. | MISSING | workflow artifact 7 days if enabled |
+| 140 | Restore testing | MISSING | No PR | DO NOW | No restore drill is recorded; confirmation of backups is not a restore test. | MISSING | ACCOUNT_DELETION_OUTSTANDING_VERIFICATION.md B3 |
+| 141 | Recovery procedures | PARTIAL | PR #50 docs | BEFORE GROWTH/LAUNCH | Incident runbook exists on the audit branch; restore is still untested. | PARTIAL | INCIDENT_RESPONSE.md |
+| 142 | Recovery objectives | MISSING | No PR | SKIP FOR NOW | RPO/RTO can wait until backups are confirmed. | MISSING | No RPO/RTO |
+| 143 | Backup monitoring | MISSING | Owner: backups confirmation | BEFORE GROWTH/LAUNCH | No failed-backup alert is documented. | MISSING | No backup monitor |
+| 144 | Dependency scanning | PARTIAL | PR #57 | BEFORE GROWTH/LAUNCH | Lockfile CI exists; Dependabot is only on the open PR. | PARTIAL | npm ci; PR #57 dependabot.yml |
+| 145 | Lockfile integrity | IMPLEMENTED | None | SKIP FOR NOW | package-lock.json is committed and CI uses npm ci. | IMPLEMENTED | package-lock.json; ci.yml |
+| 146 | Automated dependency updates | MISSING | PR #57 | SKIP FOR NOW | No Dependabot config on main. | PARTIAL | main has no .github/dependabot.yml |
+| 147 | Secret scanning | MISSING | Owner: GitHub secret scanning | DO NOW | No secret scan in CI; enabling scanning is an owner action. | PARTIAL | ci.yml has no gitleaks |
+| 148 | SAST | MISSING | No PR | SKIP FOR NOW | ESLint only; SAST can wait. | MISSING | eslint.config.js |
+| 149 | DAST | MISSING | No PR | SKIP FOR NOW | No running-app scan; skip until growth. | MISSING | No DAST job |
+| 150 | API security testing | PARTIAL | Already live tests on main | BEFORE GROWTH/LAUNCH | Payment and admin phase tests run in CI. | PARTIAL | test:wp2-payments; test:admin-phase0 |
+| 151 | Authorization testing | PARTIAL | PR #57 | BEFORE GROWTH/LAUNCH | Users-update and phase tests run; broader RLS audit is on #57. | PARTIAL | test:users-update; test:relationship-visibility |
+| 152 | Fuzz testing | MISSING | No PR | SKIP FOR NOW | Not needed at this size. | MISSING | No fuzz suite |
+| 153 | Code review | PARTIAL | Owner: branch protection | DO NOW | PRs exist; required review is an owner GitHub setting. | PARTIAL | PR workflow |
+| 154 | CI/CD security | PARTIAL | Owner: branch protection | DO NOW | CI permissions are read-only; production deploy protection is unverified. | PARTIAL | ci.yml permissions contents: read |
+| 155 | Build integrity | NEEDS VERIFICATION | Owner: branch protection | DO NOW | Who can deploy is not in the repo. | PARTIAL | No CODEOWNERS |
+| 156 | Security patch management | MISSING | No PR | SKIP FOR NOW | No written SLA; Dependabot on #57 is the practical start. | MISSING | No patch policy |
+| 157 | Penetration testing | PARTIAL | No PR | SKIP FOR NOW | Old pentest report is stale; a new test can wait until growth. | PARTIAL | SECURITY-REPORT.md 2026-09-18 |
+| 158 | Incident response plan | PARTIAL | PR #50 docs | BEFORE GROWTH/LAUNCH | Runbook is on the audit PR, not yet on main. | PARTIAL | docs/security/INCIDENT_RESPONSE.md |
+| 159 | Credential compromise procedure | PARTIAL | PR #50 docs | BEFORE GROWTH/LAUNCH | Rotation steps are in the audit-branch runbook. | PARTIAL | INCIDENT_RESPONSE.md |
+| 160 | Account takeover procedure | PARTIAL | PR #50 docs | BEFORE GROWTH/LAUNCH | Covered in the audit-branch runbook only. | PARTIAL | INCIDENT_RESPONSE.md |
+| 161 | Data breach procedure | PARTIAL | PR #50 docs | DO NOW | ODPC 72-hour notice is documented on the audit branch; privacy contact is still a placeholder. | PARTIAL | INCIDENT_RESPONSE.md; Privacy.jsx INSERT PRIVACY EMAIL |
+| 162 | Database compromise procedure | PARTIAL | PR #50 docs | BEFORE GROWTH/LAUNCH | Runbook covers grant revoke and restore; restore is untested. | PARTIAL | INCIDENT_RESPONSE.md |
+| 163 | DDoS response procedure | PARTIAL | PR #50 docs | SKIP FOR NOW | Runbook exists; platform handles baseline traffic. | PARTIAL | INCIDENT_RESPONSE.md |
+| 164 | Vulnerability response procedure | PARTIAL | PR #50 docs | SKIP FOR NOW | Documented on the audit branch only. | PARTIAL | INCIDENT_RESPONSE.md |
+| 165 | Recovery procedure | PARTIAL | PR #50 docs | DO NOW | Runbook exists, but no proven backup restore. | PARTIAL | INCIDENT_RESPONSE.md; backup docs |
+| 166 | Incident evidence preservation | PARTIAL | PR #50 docs | BEFORE GROWTH/LAUNCH | Runbook says export logs before rotation. | PARTIAL | INCIDENT_RESPONSE.md |
+| 167 | Post-incident review | PARTIAL | PR #50 docs | SKIP FOR NOW | Review template exists on the audit branch. | PARTIAL | INCIDENT_RESPONSE.md |
+
+## DO NOW items not covered by an open PR or a listed owner action
+
+1. **WP2 payment SQL and `my_payment_status`.** File headers still say NOT APPLIED. Phase 4 admin payment screens being live does not prove those WP2 objects exist. Check the catalog; apply the existing WP2 production SQL if missing.
+2. **RLS catalog check for `users` and `messages`.** Production SQL still does not record enabling RLS on those tables. Run `supabase/sql/audit_rls.sql` read-only.
+3. **Service-role bundle scan.** No open PR greps the built frontend for the service-role key.
+4. **Restore drill.** Backup confirmation is an owner action; an actual restore test is not covered by any open PR.
+5. **Account-deletion live confirmation.** Deletion code exists; earlier verification could not prove production apply or backups.
+6. **Privacy contact placeholder.** `Privacy.jsx` still says `[INSERT PRIVACY EMAIL]`, so a breach notice has no real contact.
+7. **#55 frontend / SQL mismatch.** Main already ships the #55 frontend. Until #58 is merged and the visibility SQL applies, live screens may call functions production does not have. That close is PR #58 plus the owner apply step.
+
+## NEEDS VERIFICATION checks
+
+- Auth: leaked-password protection, CAPTCHA enforcement, JWT expiry, refresh rotation, reuse interval, session timeouts, password-change revoke, TOTP enabled, admin enrolled.
+- Database: `relrowsecurity` and policies for `users` and `messages`; WP2 tables/RPCs; `get_match_contact` absent; #55 functions absent until #58 SQL applies.
+- Storage: `user-photos` private flag; bucket size/MIME until #56 SQL applies.
+- Secrets: IntaSend secret and challenge present; service role absent from Vercel frontend env.
+- Platform: backup list and restore test; DB SSL and network restrictions; log access and retention; GitHub branch protection.
+
+## What changed since the first audit
+
+- Live admin phases added RBAC, MFA gate, sanctions, payment admin tools, and tighter photo/report/payment grants.
+- Phase 0b hid bio and prompts from other users.
+- IntaSend webhook source is now in the repository and verifies challenge plus invoice lookup; secrets remain an owner action.
+- PR #55 is merged in git but not live in the database.
+- Open PRs #56 and #57 cover several earlier backlog items and are not live.
+
+Original baseline counts, for history only: IMPLEMENTED 2, PARTIAL 97, MISSING 44, NOT APPLICABLE 4, NEEDS VERIFICATION 20.
