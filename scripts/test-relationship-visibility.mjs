@@ -181,6 +181,7 @@ async function asUser(id, fn) {
 const discoverRows = await asUser(VIEWER, () => db.query(`select * from public.discover_candidates()`))
 check('Discover returns the unmatched target', discoverRows.rows.some(r => r.id === TARGET))
 check('Discover returns a first name and not a surname', discoverRows.rows.some(r => r.id === TARGET && r.first_name === 'Brian' && !('full_name' in r)))
+check('Discover RPC returns no interests', discoverRows.rows.every(r => !('interests' in r)))
 
 let bioDenied = null
 let bioRows = null
@@ -192,14 +193,19 @@ let campusRows = null
 try { campusRows = await asUser(VIEWER, () => db.query(`select campus_id, residence_type from public.users where id = $1`, [TARGET])) } catch (e) { campusDenied = e }
 check('Discover viewer cannot select campus or residence from users', (campusDenied && /permission denied/i.test(campusDenied.message)) || campusRows?.rows?.length === 0, campusDenied?.message || JSON.stringify(campusRows?.rows))
 
+let interestDenied = null
+let interestRows = null
+try { interestRows = await asUser(VIEWER, () => db.query(`select interests from public.users where id = $1`, [TARGET])) } catch (e) { interestDenied = e }
+check('Discover viewer cannot select interests from users', (interestDenied && /permission denied/i.test(interestDenied.message)) || interestRows?.rows?.length === 0, interestDenied?.message || JSON.stringify(interestRows?.rows))
+
 const publicCols = await db.query(`select column_name from information_schema.columns where table_name = 'profiles_public'`)
-check('profiles_public has no bio, campus, residence, or surname',
-  !publicCols.rows.some(r => ['bio', 'campus_id', 'residence_type', 'full_name', 'profile_prompts'].includes(r.column_name)))
+check('profiles_public has no bio, campus, residence, surname, or interests',
+  !publicCols.rows.some(r => ['bio', 'campus_id', 'residence_type', 'full_name', 'profile_prompts', 'interests'].includes(r.column_name)))
 
 const viewed = await asUser(VIEWER, () => db.query(`select public.get_profile_for_viewer($1) as p`, [TARGET]))
 const profile = viewed.rows[0].p
-check('Discover viewer RPC hides bio, prompts, campus, and residence',
-  profile && profile.bio == null && profile.profile_prompts == null && profile.campus_id == null && profile.residence_type == null && profile.first_name === 'Brian',
+check('Discover viewer RPC returns only first name and age',
+  profile && profile.first_name === 'Brian' && profile.age === 22 && profile.interests == null && profile.bio == null && profile.profile_prompts == null && profile.campus_id == null && profile.residence_type == null,
   JSON.stringify(profile))
 
 const facial = await asUser(VIEWER, () => db.query(`select photo_type from public.photos where user_id = $1`, [TARGET]))
@@ -217,7 +223,7 @@ check('Discover viewer can fetch the facial image via storage check', storageFac
 async function connectedCanSee(partnerId, label) {
   const row = await asUser(VIEWER, () => db.query(`select public.get_profile_for_viewer($1) as p`, [partnerId]))
   const p = row.rows[0].p
-  check(`${label} receives bio and prompts`, p?.relationship === 'connected' && typeof p.bio === 'string' && Array.isArray(p.profile_prompts), JSON.stringify(p))
+  check(`${label} receives bio, prompts, and interests`, p?.relationship === 'connected' && typeof p.bio === 'string' && Array.isArray(p.profile_prompts) && Array.isArray(p.interests), JSON.stringify(p))
   const photos = await asUser(VIEWER, () => db.query(`select photo_type from public.photos where user_id = $1 order by photo_type`, [partnerId]))
   // Partners in this fixture have no photo rows except TARGET. Check the helper instead.
   const allowed = await asUser(VIEWER, () => db.query(`select public.can_view_user_photo($1, 'full_body') as ok`, [partnerId]))

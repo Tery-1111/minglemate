@@ -3,9 +3,9 @@
 -- Re-runnable. Does not delete existing bios or prompt answers.
 -- Production copy: supabase/sql/production/20261231260000_production_relationship_visibility.sql
 --
--- Defaults chosen where the owner left Discover blank:
---   Discover (not a connection): first name, age, facial photo, interests.
---   Campus and residence type stay hidden unless separately approved.
+-- Owner decision: Discover displays only face photo, first name, and age.
+--   Campus and residence visibility, and whether bio stays optional, are
+--   waiting on further owner details and are not finalised here.
 --   Full-body photo unlocks only for an established connection.
 --   Bio max length stays 300 (existing bio_max_300). Prompt answers stay 280.
 --
@@ -204,7 +204,7 @@ revoke all on function public.guard_display_name() from public, anon, authentica
 drop policy if exists "Allow public read access for active profiles" on public.users;
 drop policy if exists "Users can read paired users profiles" on public.users;
 
-revoke select (bio, profile_prompts, campus_id, residence_type) on public.users from public, anon, authenticated;
+revoke select (bio, profile_prompts, campus_id, residence_type, interests) on public.users from public, anon, authenticated;
 
 drop view if exists public.profiles_public;
 create view public.profiles_public
@@ -213,7 +213,6 @@ select
   id,
   public.profile_first_name(full_name) as first_name,
   age,
-  interests,
   profile_status
 from public.users;
 
@@ -265,20 +264,23 @@ begin
 
   connected := public.users_are_connected(me, p_target);
 
+  if not connected then
+    return json_build_object(
+      'id', target.id,
+      'relationship', 'discover',
+      'first_name', public.profile_first_name(target.full_name),
+      'age', target.age
+    );
+  end if;
+
   return json_build_object(
     'id', target.id,
-    'relationship', case when connected then 'connected' else 'discover' end,
+    'relationship', 'connected',
     'first_name', public.profile_first_name(target.full_name),
     'age', target.age,
     'interests', target.interests,
-    'bio', case
-      when connected and not coalesce(target.bio_flagged, false) then target.bio
-      else null
-    end,
-    'profile_prompts', case
-      when connected and not coalesce(target.prompts_flagged, false) then target.profile_prompts
-      else null
-    end
+    'bio', case when not coalesce(target.bio_flagged, false) then target.bio else null end,
+    'profile_prompts', case when not coalesce(target.prompts_flagged, false) then target.profile_prompts else null end
   );
 end;
 $$;
@@ -286,15 +288,15 @@ $$;
 revoke all on function public.get_profile_for_viewer(uuid) from public, anon;
 grant execute on function public.get_profile_for_viewer(uuid) to authenticated, service_role;
 
--- Discover cards: first name, age, interests. Still capped at 5.
+-- Discover cards: first name and age only. Still capped at 5.
 drop function if exists public.discover_candidates();
 create function public.discover_candidates()
-returns table(id uuid, first_name text, age integer, interests text[])
+returns table(id uuid, first_name text, age integer)
 language sql
 security definer
 set search_path = public
 as $$
-  select u.id, public.profile_first_name(u.full_name), u.age, u.interests
+  select u.id, public.profile_first_name(u.full_name), u.age
   from public.users u
   cross join (select * from public.users me where me.id = auth.uid()) caller
   where caller.id is not null

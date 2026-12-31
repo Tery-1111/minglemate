@@ -47,8 +47,8 @@ export default function MatchDetail() {
     const uid = session.user.id
     setMyId(uid)
 
-    // Relationship RPC: Discover sees first name, age, interests.
-    // An established connection also receives bio and prompts.
+    // Relationship RPC: a Discover viewer receives first name and age.
+    // An established connection also receives interests, bio, and prompts.
     const u = await loadViewerProfile(matchId)
     setProfile(u || null)
 
@@ -247,7 +247,7 @@ export default function MatchDetail() {
             <p key={prompt.id} className="md-prompt"><strong>{prompt.question}</strong> {prompt.answer}</p>
           ))}
 
-          {profile.interests && profile.interests.length > 0 && (
+          {profile.relationship === 'connected' && profile.interests && profile.interests.length > 0 && (
             <div className="md-interests rise-in" style={{ animationDelay: '140ms' }}>
               {profile.interests.slice(0, 6).map(tag => (
                 <span key={tag} className="md-tag">{tag}</span>
