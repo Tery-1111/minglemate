@@ -29,8 +29,18 @@ revoke all on public.profiles_public from anon, authenticated, public;
 grant select on public.profiles_public to authenticated, service_role;
 
 -- Direct table reads must not return bio or prompt answers to other users.
+-- Live policy "Allow public read access for active profiles" still lets a
+-- signed-in user select granted columns of every active row, so the column
+-- revoke is required in addition to dropping bio from profiles_public.
 -- The owner still reads them through my_profile(), which is SECURITY DEFINER.
-revoke select (bio, profile_prompts) on public.users from anon, authenticated;
+revoke select (bio, profile_prompts) on public.users from public, anon, authenticated;
+
+-- Keep the active-profile read path for non-private columns, but only for
+-- signed-in users. Anon must not inherit the public-role policy.
+drop policy if exists "Allow public read access for active profiles" on public.users;
+create policy "Allow public read access for active profiles" on public.users
+  for select to authenticated
+  using ((profile_status = 'active') or (auth.uid() = id));
 
 -- New public profile writes cannot add free-text bios. Existing bios stay.
 create or replace function public.guard_display_name()
